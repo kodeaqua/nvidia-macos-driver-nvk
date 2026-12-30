@@ -676,6 +676,14 @@ impl TileCoordinates<'_, '_> {
                 };
                 operand_scale(lhs)?.checked_add(operand_scale(rhs)?)
             }
+            TirOpcode::InsertElement
+            | TirOpcode::ExtractElement
+            | TirOpcode::ZExt
+            | TirOpcode::Trunc => inst
+                .operands
+                .iter()
+                .map(operand_scale)
+                .try_fold(0, |widest, scale| Some(widest.max(scale?))),
             _ => {
                 let mut scale = Some(0);
                 inst.visit_uses(|use_name| {

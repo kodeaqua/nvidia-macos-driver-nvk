@@ -32,6 +32,8 @@
   version's files when it publishes the next one. The pinned SHA-256 values are unchanged.
 - The installer's last line says that `uninstall.sh` removes the driver and names the backup folder. It read as if
   passing the backup would restore the previous driver, which `uninstall.sh` has not done since driver 1.0.6.
+- The compute shader that copies the base level for macOS's variable blur translates. It was refused, because its tile
+  coordinate is taken apart and put back together one component at a time. It passes validation; it has not been run on a GPU.
 
 ## Fork changes after 3.4.1 (3.4.2-nvk)
 

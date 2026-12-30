@@ -6452,6 +6452,50 @@ declare void @air.write_imageblock_slice_to_texture_2d.v4f16(ptr addrspace(1), p
 }
 
 #[test]
+fn native_kernel_imageblock_scale_survives_rebuilding_the_coordinate_by_lane() {
+    let ll = r#"
+target triple = "spirv-unknown-vulkan1.2"
+%"struct.metal::_imageblock_base" = type { ptr addrspace(4) }
+
+define void @k(%"struct.metal::_imageblock_base" %img_blk, ptr addrspace(1) %dst, <2 x i16> %gid, <2 x i16> %tid) {
+entry:
+  %x = extractelement <2 x i16> %tid, i64 0
+  %x2 = shl i16 %x, 1
+  %half_built = insertelement <2 x i16> undef, i16 %x2, i64 0
+  %y = extractelement <2 x i16> %tid, i64 1
+  %y2 = shl i16 %y, 1
+  %base = insertelement <2 x i16> %half_built, i16 %y2, i64 1
+  %c0 = tail call ptr addrspace(4) @air.imageblock_data(<2 x i16> %base, i32 0, i16 0)
+  store <4 x half> zeroinitializer, ptr addrspace(4) %c0, align 8
+  %left = extractelement <2 x i16> %base, i64 0
+  %next = or i16 %left, 1
+  %right = insertelement <2 x i16> %base, i16 %next, i64 0
+  %c1 = tail call ptr addrspace(4) @air.imageblock_data(<2 x i16> %right, i32 0, i16 0)
+  store <4 x half> zeroinitializer, ptr addrspace(4) %c1, align 8
+  %origin = tail call ptr addrspace(4) @air.imageblock_data(<2 x i16> zeroinitializer, i32 0, i16 0)
+  tail call void @air.write_imageblock_slice_to_texture_2d.v4f16(ptr addrspace(1) %dst, ptr addrspace(4) %origin, i1 true, <2 x i16> zeroinitializer, <2 x i16> splat (i16 4), <2 x i16> %gid, i16 0, i1 false, i32 2)
+  ret void
+}
+
+declare ptr addrspace(4) @air.imageblock_data(<2 x i16>, i32, i16)
+declare void @air.write_imageblock_slice_to_texture_2d.v4f16(ptr addrspace(1), ptr addrspace(4), i1, <2 x i16>, <2 x i16>, <2 x i16>, i16, i1, i32)
+
+!air.kernel = !{!0}
+!0 = !{ptr @k, !1, !2}
+!1 = !{}
+!2 = !{!3, !5, !6, !7}
+!3 = !{i32 0, !"air.imageblock", !"explicit", !"air.imageblock_data_size", i32 8, !"air.struct_type_info", !4, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"imageblock<ImageBlockData, layout_explicit>", !"air.arg_name", !"imgBlk"}
+!4 = !{i32 0, i32 8, i32 0, !"half4", !"v"}
+!5 = !{i32 1, !"air.texture", !"air.location_index", i32 1, i32 1, !"air.write", !"air.arg_type_name", !"texture2d<half, write>", !"air.arg_name", !"dst"}
+!6 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"ushort2", !"air.arg_name", !"gid"}
+!7 = !{i32 3, !"air.thread_position_in_threadgroup", !"air.arg_type_name", !"ushort2", !"air.arg_name", !"tid"}
+"#;
+    let ir = super::super::ir::LlModule::parse(ll).expect("parse");
+    assert_eq!(ir.imageblock_cell_scale, Some(2));
+    assert_eq!(ir.imageblock_cell_scale_xy, Some([2, 2]));
+}
+
+#[test]
 fn native_kernel_imageblock_refuses_a_nonlinear_cell_coordinate() {
     let ll = r#"
 target triple = "spirv-unknown-vulkan1.2"
