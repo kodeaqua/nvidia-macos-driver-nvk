@@ -161,6 +161,9 @@ def main(argv):
         tests = [p for p in tests if p.name in argv or p.stem in argv]
     if not tests:
         print("no test matched"); return 1
+    if not (Path.home() / "Vulkan-Headers/include/vulkan/vulkan.h").is_file() and not os.environ.get("CPATH"):
+        print("NOTE: ~/Vulkan-Headers is missing, so tests that compile Vulkan code will fail; "
+              ".github/workflows/tests.yml names the matching commit", flush=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
         results = list(pool.map(run_one, tests))
     by = {s: [(n, d) for n, st, d in results if st == s] for s in ("ok", "FAIL", "skip", "norun", "fork")}
