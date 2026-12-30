@@ -952,9 +952,10 @@ static void nvmtl_conf_settle(void)
     { unsigned kept2 = 0; set += nvmtl_app_profile_apply_optin(p, getenv("NVMTL_HWRT"), nvmtl_profile_user_set, &ctx, rec, sizeof rec, &kept2); kept += kept2; }
     // The application gets its own shader-cache root (aircache, with spvcache beside it), as a launcher that sets
     // NVMTL_AIRCACHE does. A cache folder shared with every other process mixed entries of different modes. A cache the
-    // user named (the process environment or nvrm610.conf) wins.
+    // user named (the process environment or nvrm610.conf) wins. A profile without a shader edit keeps the shared cache:
+    // WebKit's sandbox lets its GPU process write only there.
     char root[1024] = "", air[1100] = "";
-    if (!getenv("NVMTL_AIRCACHE")) {
+    if (p->shader_from && !getenv("NVMTL_AIRCACHE")) {
         NSArray *c = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
         const char *caches = c.count ? [c[0] fileSystemRepresentation] : NULL;
         if (caches && nvmtl_app_cache_root(root, sizeof root, caches, bid)) {

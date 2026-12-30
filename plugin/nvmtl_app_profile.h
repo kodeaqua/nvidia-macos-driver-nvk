@@ -88,7 +88,15 @@ static const nvmtl_app_knob nvmtl_cp2077_knobs[] = {
     { "NVMTL_WS_RT_GATE_MB", "6200" },
 };
 
+/* Safari's GPU process and every other WebKit view. Sleeping on the completion event took about a fifth of the CPU time of
+   polling under WebKit's own sandbox, for about 5% more time per frame (docs/EVENT-WAIT.md). */
+static const nvmtl_app_knob nvmtl_webkit_gpu_knobs[] = {
+    { "NVRM_EVENT_WAIT", "1" },
+};
+
 static const nvmtl_app_profile nvmtl_app_profiles[] = {
+    { .exe = "com.apple.WebKit.GPU", .bundle_prefix = "com.apple.WebKit.GPU", .knobs = nvmtl_webkit_gpu_knobs,
+      .nknobs = sizeof nvmtl_webkit_gpu_knobs / sizeof nvmtl_webkit_gpu_knobs[0] },
     /* Steam, GOG and App Store builds all carry an identifier under com.cdprojektred.cyberpunk. */
     { "Cyberpunk2077", "com.cdprojektred.cyberpunk", nvmtl_cp2077_knobs, sizeof nvmtl_cp2077_knobs / sizeof nvmtl_cp2077_knobs[0],
       NVMTL_CP2077_SHADER_FROM, NVMTL_CP2077_SHADER_TO, nvmtl_cp2077_shader_patch,

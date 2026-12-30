@@ -5,6 +5,9 @@
   surface takes 0.43 ms per frame instead of 0.93 ms, and half the CPU time.
 - Safari keeps its compiled GPU shaders between starts. WebKit's sandbox denies `getegid`, which Mesa read as a setgid
   process and turned its shader cache off, so every start compiled them again.
+- Safari's GPU process sleeps while it waits for the GPU instead of polling. In a clear-and-copy test under WebKit's
+  sandbox the CPU time per frame fell from 0.91 ms to 0.20 ms. `NVRM_EVENT_WAIT=0` in your own block of `nvrm610.conf`
+  restores polling. Other apps and games are unchanged.
 - Shaders that read single texels of a cube map (`texturecube.read`) get the texture's own data at every mip level. They
   read wrong values, because the shader expected a 2D array where the driver binds a cube. Cube arrays read this way
   failed to create a pipeline and now work.

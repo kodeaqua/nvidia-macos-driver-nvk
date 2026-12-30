@@ -5,6 +5,12 @@ applications. On one RTX 5060 Laptop GPU, this reduced the CPU time spent in two
 synchronous workloads, at the cost of higher latency in the short compute test.
 This is an opt-in measurement result, not a proposed change to the shipped default.
 
+WebKit's GPU process is the one application that gets it by default, through its profile in
+`plugin/nvmtl_app_profile.h`. On a GTX 1660 SUPER (macOS 26.7.5), `tools/bench_surface_readback.m` under WebKit's own
+sandbox, 1920 x 1080, three runs of 300 frames each: polling took 0.82-0.84 ms per frame and 0.91-0.92 ms of CPU time,
+event waits 0.86-0.89 ms and 0.19-0.20 ms. `NVRM_EVENT_WAIT=0` in the user's block of `nvrm610.conf` or
+`NVMTL_APP_PROFILE=0` restores polling.
+
 ## What the setting does
 
 In `nvk/nvk-macos.patch`, `nvkmd_nvrm_wait_block()` defaults to event waits for

@@ -50,6 +50,14 @@ int main(int argc, char **argv)
     arm("NVMTL_APP_PROFILE=0 turns it off for the game itself", nvmtl_app_profile_for("Cyberpunk2077", "com.cdprojektred.cyberpunk.steam", "0") == NULL);
     arm("any other NVMTL_APP_PROFILE value leaves it on", nvmtl_app_profile_for("Cyberpunk2077", "com.cdprojektred.cyberpunk.steam", "1") == cp);
 
+    const nvmtl_app_profile *wk = nvmtl_app_profile_for("com.apple.WebKit.GPU", "com.apple.WebKit.GPU", NULL);
+    arm("WebKit's GPU process sleeps on the completion event and changes nothing else",
+        wk && wk->nknobs == 1 && !strcmp(wk->knobs[0].key, "NVRM_EVENT_WAIT") && !strcmp(wk->knobs[0].value, "1")
+        && !wk->shader_from && !wk->os_version && !wk->optin_knobs);
+    arm("WebKit's web content process and another bundle do not get it",
+        !nvmtl_app_profile_for("com.apple.WebKit.WebContent", "com.apple.WebKit.WebContent", NULL)
+        && !nvmtl_app_profile_for("com.apple.WebKit.GPU", "com.example.browser", NULL));
+
     int sysmem = 0, diag = 0;
     for (unsigned i = 0; i < cp->nknobs; i++) {
         if (!strcmp(cp->knobs[i].key, "NVK_LOCAL_MAP_SYSMEM") && !strcmp(cp->knobs[i].value, "0")) sysmem = 1;
