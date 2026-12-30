@@ -33,7 +33,8 @@
 - The installer's last line says that `uninstall.sh` removes the driver and names the backup folder. It read as if
   passing the backup would restore the previous driver, which `uninstall.sh` has not done since driver 1.0.6.
 - The compute shader that copies the base level for macOS's variable blur translates. It was refused, because its tile
-  coordinate is taken apart and put back together one component at a time. It passes validation; it has not been run on a GPU.
+  coordinate is taken apart and put back together one component at a time. A test kernel of the same form was refused before
+  and now writes all 9,216 pixels correctly on a GTX 1660 SUPER (`tools/test_imageblock_tile_gpu.m`).
 
 ## Fork changes after 3.4.1 (3.4.2-nvk)
 
