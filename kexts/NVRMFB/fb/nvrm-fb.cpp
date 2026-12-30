@@ -5649,19 +5649,19 @@ NvU64 NVRMNVDAFramebuffer::prezeroPickNextLocked(bool *needEvictOut, bool record
     for (unsigned b = 0; b < maxBuckets; b++) {
         const NvU64 sz = fPrezeroBuckets[b].size;
         if (!sz || sz > maxBlock) continue;
+        const uint64_t st = fPrezeroBuckets[b].stamp;
+        const bool fits = fPrezeroCount < maxSlots && fPrezeroBytes + sz <= maxBytes;
+        if (fits ? (fitWant && st <= fitStamp) : (hottestWant && st <= hottestStamp)) continue;
         unsigned have = 0;
         for (unsigned i = 0; i < fPrezeroCount; i++) if (fPrezeroSlots[i].size == sz) have++;
         if (have >= perBucket) continue;
-        const uint64_t st = fPrezeroBuckets[b].stamp;
         if (!hottestWant || st > hottestStamp) {
             hottestWant = sz;
             hottestStamp = st;
         }
-        if (fPrezeroCount < maxSlots && fPrezeroBytes + sz <= maxBytes) {
-            if (!fitWant || st > fitStamp) {
-                fitWant = sz;
-                fitStamp = st;
-            }
+        if (fits) {
+            fitWant = sz;
+            fitStamp = st;
         }
     }
 
@@ -5701,13 +5701,13 @@ bool NVRMNVDAFramebuffer::prezeroEvictOneLocked(NVPrezeroSlot *victimOut)
     for (unsigned b = 0; b < maxBuckets; b++) {
         const NvU64 sz = fPrezeroBuckets[b].size;
         if (!sz || sz > maxBlock) continue;
+        const uint64_t st = fPrezeroBuckets[b].stamp;
+        if (hottestWant && st <= hottestStamp) continue;
         unsigned have = 0;
         for (unsigned i = 0; i < fPrezeroCount; i++) if (fPrezeroSlots[i].size == sz) have++;
         if (have >= perBucket) continue;
-        if (!hottestWant || fPrezeroBuckets[b].stamp > hottestStamp) {
-            hottestWant = sz;
-            hottestStamp = fPrezeroBuckets[b].stamp;
-        }
+        hottestWant = sz;
+        hottestStamp = st;
     }
     if (!hottestWant) return false;
     if (fPrezeroCount < maxSlots && fPrezeroBytes + hottestWant <= maxBytes) return false;

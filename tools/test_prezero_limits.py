@@ -11,12 +11,34 @@ block = re.search(r"    enum \{\n        kPrezeroMaxBucketsCap.*?\n    struct NV
 assert block, "prezero limit block not found"
 limits = block[0][: -len("    struct NVPrezeroSlot {")]
 
+def selection(method):
+    start = source.index("    NvU64 hottestWant = 0;", source.index("NVRMNVDAFramebuffer::" + method))
+    return source[start:source.index("    if (!hottestWant) return", start)]
+
+
 fixture = r"""
 #include <cstdio>
+#include <cstdint>
+#include <cassert>
 typedef unsigned long long NvU64;
 struct Fb {
     NvU64 fBarLen;
 @@LIMITS@@
+    struct Bucket { NvU64 size, stamp; } fPrezeroBuckets[12] = {};
+    struct Slot { NvU64 size; } fPrezeroSlots[64] = {};
+    unsigned fPrezeroCount = 0;
+    NvU64 fPrezeroBytes = 0;
+    void checkSelection(NvU64 hot, NvU64 fit) const {
+        {
+@@PICK@@
+            assert(hottestWant == hot && fitWant == fit);
+        }
+        {
+@@EVICT@@
+            assert(hottestWant == hot);
+            assert((fPrezeroCount < maxSlots && fPrezeroBytes + hot <= maxBytes) == (hot == fit));
+        }
+    }
 };
 static int failures;
 static void expect(NvU64 bar, unsigned buckets, unsigned per, unsigned slots, NvU64 block, NvU64 bytes) {
@@ -41,6 +63,23 @@ int main() {
     expect(4096 * MiB, 12, 6, 64, 36 * MiB, 128 * MiB);
     expect(8192 * MiB, 12, 6, 64, 36 * MiB, 256 * MiB);
     expect(32768 * MiB, 12, 6, 64, 36 * MiB, 256 * MiB);
+    Fb pool{2048 * MiB};
+    pool.fPrezeroBuckets[0] = {32 * MiB, 8};
+    pool.fPrezeroBuckets[1] = {8 * MiB, 3};
+    pool.fPrezeroBuckets[2] = {12 * MiB, 5};
+    pool.fPrezeroBuckets[3] = {4 * MiB, 4};
+    pool.fPrezeroCount = 6;
+    for (unsigned i = 0; i < 6; i++) pool.fPrezeroSlots[i].size = 8 * MiB;
+    pool.fPrezeroBytes = 48 * MiB;
+    pool.checkSelection(32 * MiB, 12 * MiB);
+    pool.fPrezeroBuckets[1].stamp = 9;
+    pool.checkSelection(32 * MiB, 12 * MiB);
+    pool.fPrezeroBuckets[3].stamp = 10;
+    pool.checkSelection(4 * MiB, 4 * MiB);
+    pool.fPrezeroSlots[6].size = 16 * MiB;
+    pool.fPrezeroCount++;
+    pool.fPrezeroBytes += 16 * MiB;
+    pool.checkSelection(4 * MiB, 0);
     return failures ? 1 : 0;
 }
 """
@@ -48,7 +87,9 @@ int main() {
 with tempfile.TemporaryDirectory(prefix="prezero-limits-") as tmp:
     cpp = Path(tmp) / "limits.cpp"
     binary = Path(tmp) / "limits"
-    cpp.write_text(fixture.replace("@@LIMITS@@", limits))
+    cpp.write_text(fixture.replace("@@LIMITS@@", limits)
+                   .replace("@@PICK@@", selection("prezeroPickNextLocked"))
+                   .replace("@@EVICT@@", selection("prezeroEvictOneLocked")))
     subprocess.run(["xcrun", "clang++", "-std=c++17", "-Wall", "-Wextra", "-Werror", str(cpp), "-o", str(binary)],
                    check=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
