@@ -85,7 +85,7 @@ int main(void) {
 }
 '''
 
-drain = section(fb, '    if (fCursorCall) {\n        if (thread_call_cancel(', '    thread_call_t *calls[]')
+drain = section(fb, '    if (fCursorCall) {\n        if (thread_call_cancel(', '    bool prezeroDrained = prezeroDrain(true);')
 schedule = section(fb, 'void NVRMNVDAFramebuffer::scheduleCall(', '\nvoid NVRMNVDAFramebuffer::stop(')
 callback = section(fb, 'void NVRMNVDAFramebuffer::cursorFire(', '\nvoid NVRMNVDAFramebuffer::barsFire(')
 reference = section(fb, 'class NVRMCallReference {', 'class NVRMDisplayGate {')
@@ -99,6 +99,7 @@ cpp = r'''
 #include <thread>
 #include <cstdio>
 using SInt32=int32_t;
+using UInt64=uint64_t;
 using IOInterruptState=int;
 using IOSimpleLock=std::mutex;
 using thread_call_param_t=void *;
@@ -141,7 +142,9 @@ struct NVRMNVDAFramebuffer : OSObject {
     IOSimpleLock *fFlipCacheLock=&scheduling;
     volatile SInt32 fStopping=0,fCursorOutstanding=0;
     std::atomic<bool> stopped{false};
-    void scheduleCall(thread_call_t,uint64_t);
+    UInt64 fHwVblTraceTick=0, fHwVblTracePendingCount=0;
+    bool fHwVblTracePending=false;
+    void scheduleCall(thread_call_t,uint64_t,bool=false,UInt64=0,UInt64=0);
     static void cursorFire(thread_call_param_t,thread_call_param_t);
     void cursorApply() {
         std::unique_lock<std::mutex> lock(fCursorCall->mutex);
@@ -201,7 +204,7 @@ int main(void) {
 cursor = section(fb, 'bool NVRMNVDAFramebuffer::cursorApply(', '    struct NvKmsKapiRequestedModeSetConfig')
 assert cursor.index('NVRMDisplayGate gate') < cursor.index('OSAddAtomic(0, &fStopping)')
 assert 'THREAD_CALL_PRIORITY_KERNEL, THREAD_CALL_OPTIONS_ONCE' in fb
-assert '&fCursorCall' not in section(fb, '    thread_call_t *calls[]', '    // vblFire retries')
+assert '&fCursorCall' not in section(fb, '    bool prezeroDrained = prezeroDrain(true);', '    // vblFire retries')
 assert 'if (!nvmtl_spirv_texel_mask(vs' in vk and 'if (!nvmtl_spirv_texel_mask(cs' in vk
 
 
