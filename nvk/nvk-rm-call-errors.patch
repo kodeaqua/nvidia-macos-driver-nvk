@@ -1,0 +1,11 @@
+--- a/src/nouveau/vulkan/nvkmd/nvrm/nvRmApi.c
++++ b/src/nouveau/vulkan/nvkmd/nvrm/nvRmApi.c
+@@ -25,7 +25,7 @@
+ #ifdef __HAIKU__
+ 		res = ioctl(fd, cmd + NV_HAIKU_BASE, pParams, paramsSize);
+ #elif defined(__APPLE__)
+-		res = nvrm_xnu_ioctl(fd, cmd, pParams, paramsSize);
++		return nvrm_xnu_ioctl(fd, cmd, pParams, paramsSize) == 0 ? 0 : -1;
+ #else
+ 		res = ioctl(fd, _IOC(IOC_INOUT, NV_IOCTL_MAGIC, cmd, paramsSize), pParams);
+ #endif

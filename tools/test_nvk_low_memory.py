@@ -81,23 +81,54 @@ main(void)
 }
 """
 
+IOCTL_HARNESS = r"""
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <sys/ioctl.h>
+
+typedef uint32_t NvU32;
+static int answer;
+static int nvrm_xnu_ioctl(int fd, uint32_t cmd, void *data, uint32_t size) { return answer; }
+
+%s
+
+int
+main(void)
+{
+   const int failures[] = { EBADF, EINVAL };
+   for (int i = 0; i < 2; i++) {
+      answer = failures[i];
+      if (nvRmIoctl(3, 1, NULL, 0) >= 0) { printf("errno %%d reads as success\n", answer); return 1; }
+   }
+   answer = 0;
+   return nvRmIoctl(3, 1, NULL, 0) != 0;
+}
+"""
+
 
 def function(source, name):
-    match = re.search(r"^(?:static )?\w+\n" + name + r"\([^)]*\)\n\{.*?^\}", source, re.M | re.S)
+    match = re.search(r"^(?:static )?\w+[\n ]" + name + r"\([^)]*\)\n\{.*?^\}", source, re.M | re.S)
     assert match is not None, name
     return match.group(0)
+
+
+def run(code, what):
+    with tempfile.TemporaryDirectory() as folder:
+        source, binary = Path(folder, "case.c"), Path(folder, "case")
+        source.write_text(code)
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", "-fsanitize=address,undefined",
+                        str(source), "-o", str(binary)], check=True)
+        ran = subprocess.run([str(binary)], capture_output=True, text=True, timeout=20)
+        assert ran.returncode == 0, f"{what}: {ran.stdout}{ran.stderr}"
 
 
 def check(mesa):
     vulkan = mesa / "src/nouveau/vulkan"
     table = (vulkan / "nvk_descriptor_table.c").read_text()
-    with tempfile.TemporaryDirectory() as folder:
-        source, binary = Path(folder, "table.c"), Path(folder, "table")
-        source.write_text(HARNESS % function(table, "nvk_descriptor_table_alloc_locked"))
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", "-fsanitize=address,undefined",
-                        str(source), "-o", str(binary)], check=True)
-        ran = subprocess.run([str(binary)], capture_output=True, text=True, timeout=20)
-        assert ran.returncode == 0, "descriptor table under memory pressure: " + ran.stdout + ran.stderr
+    run(HARNESS % function(table, "nvk_descriptor_table_alloc_locked"), "descriptor table under memory pressure")
+    rm_api = (vulkan / "nvkmd/nvrm/nvRmApi.c").read_text()
+    run(IOCTL_HARNESS % function(rm_api, "nvRmIoctl"), "a failed kernel call")
 
     alloc_va = function((vulkan / "nvkmd/nvrm/nvkmd_nvrm_va.c").read_text(), "nvkmd_nvrm_alloc_va")
     after_calloc = alloc_va.split("simple_mtx_init", 1)[1]

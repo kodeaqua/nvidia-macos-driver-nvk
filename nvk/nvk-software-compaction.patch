@@ -1,0 +1,11 @@
+--- a/src/nouveau/vulkan/nvk_acceleration_structure.c
++++ b/src/nouveau/vulkan/nvk_acceleration_structure.c
+@@ -991,7 +991,7 @@
+ {
+    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+    VK_FROM_HANDLE(nvk_query_pool, pool, queryPool);
+-   if (queryType != VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR || !nvk_hwrt_build_enabled()) {
++   if (queryType != VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR) {
+       vk_command_buffer_set_error(&cmd->vk, VK_ERROR_FEATURE_NOT_PRESENT);
+       return;
+    }

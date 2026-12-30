@@ -17,5 +17,8 @@ nvk/nvk-queue-finish-barrier.patch text eol=lf whitespace=-blank-at-eol
 nvk/hwrt/cache-key.patch text eol=lf whitespace=-blank-at-eol
 nvk/nvk-spill-heap-accounting.patch text eol=lf whitespace=-blank-at-eol
 nvk/nvk-low-memory.patch text eol=lf whitespace=-blank-at-eol
+nvk/nvk-rm-call-errors.patch text eol=lf whitespace=-blank-at-eol
+nvk/nvk-exact-byte-to-float.patch text eol=lf whitespace=-blank-at-eol
+nvk/nvk-software-compaction.patch text eol=lf whitespace=-blank-at-eol
 nvk/hwrt/gb205-single.patch text eol=lf whitespace=-blank-at-eol
 nvk/hwrt/rtas-*.patch text eol=lf whitespace=-blank-at-eol

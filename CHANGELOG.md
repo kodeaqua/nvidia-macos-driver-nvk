@@ -1,5 +1,14 @@
 ## Fork changes after 3.4.2
 
+- Shaders that convert an 8-bit or 16-bit unsigned integer to float and then add a constant get the right result.
+  `float(x) + 0.1` returned `x` and `0.3 - float(x)` returned `-x`: an NVK optimization writes the conversion as an
+  addition, and a later one merged the two constants and rounded the small one away. Metal, Vulkan and OpenGL shaders were
+  affected. On a GTX 1660 SUPER, 1,024 of 2,048 test values were wrong and none are now
+  (`tools/test_byte_to_float_gpu.m`). Needs a rebuilt NVK library.
+- Vulkan apps can query the compacted size of a ray tracing acceleration structure on cards without the opt-in hardware
+  traversal. Recording that query made the whole command buffer fail. Needs a rebuilt NVK library.
+- NVK reports a failed kernel call as a failure. It took a refused call, for example while the card is asleep, for a
+  success with empty results. Needs a rebuilt NVK library; the failure path is tested on the host only.
 - With GPU memory full, creating a texture view or sampler takes a released descriptor slot when the descriptor table
   cannot grow. It failed although up to 4,096 released slots were free. Three failed GPU address allocations no longer leak.
   Needs a rebuilt NVK library; tested on the host only.
