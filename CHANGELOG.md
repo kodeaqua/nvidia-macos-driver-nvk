@@ -35,6 +35,12 @@
 - The compute shader that copies the base level for macOS's variable blur translates. It was refused, because its tile
   coordinate is taken apart and put back together one component at a time. A test kernel of the same form was refused before
   and now writes all 9,216 pixels correctly on a GTX 1660 SUPER (`tools/test_imageblock_tile_gpu.m`).
+- Setting a buffer or texture to nil clears its slot, singly or in a range, for render and compute. The old resource stayed
+  bound, so a later draw could still read it.
+- Frame pacing keeps its deadline when a signal interrupts the wait, and starting the limiter from several threads at once
+  is safe. The late-frame report drops its old rhythm after a pause.
+- The pool of pre-cleared video memory scans fewer slots. `debug.nvrmfb_vram_prezero_burst` (root only, default 0 = no extra
+  limit) caps the work per refill. The pool stays off on cards with a small BAR1 window, such as a 256 MB one.
 
 ## Fork changes after 3.4.1 (3.4.2-nvk)
 
