@@ -23,7 +23,6 @@ pub(in crate::native) struct Cfg {
     pub(in crate::native) entry: String,
     pub(in crate::native) successors: HashMap<String, Vec<String>>,
     pub(in crate::native) predecessors: HashMap<String, Vec<String>>,
-    names: HashSet<String>,
     order: Vec<String>,
 }
 
@@ -32,7 +31,7 @@ impl Cfg {
         #[cfg(test)]
         cfg_builds_bump();
         let entry = blocks.first()?.name.clone();
-        let names: HashSet<String> = blocks.iter().map(|b| b.name.clone()).collect();
+        let names: HashSet<&str> = blocks.iter().map(|b| b.name.as_str()).collect();
         let successors: HashMap<String, Vec<String>> = blocks
             .iter()
             .map(|b| {
@@ -56,13 +55,12 @@ impl Cfg {
             entry,
             successors,
             predecessors,
-            names,
             order: blocks.iter().map(|b| b.name.clone()).collect(),
         })
     }
 
     pub(in crate::native) fn contains(&self, name: &str) -> bool {
-        self.names.contains(name)
+        self.successors.contains_key(name)
     }
 
     pub(in crate::native) fn reachable_from(&self, start: &str) -> HashSet<String> {
@@ -190,10 +188,10 @@ impl Dominators {
     }
 }
 
-pub(super) fn reachable_from(
-    start: &str,
-    successors: &HashMap<String, Vec<String>>,
-) -> HashSet<String> {
+pub(super) fn reachable_from<'a>(
+    start: &'a str,
+    successors: &'a HashMap<String, Vec<String>>,
+) -> HashSet<&'a str> {
     let mut seen: HashSet<&str> = HashSet::default();
     let mut stack: Vec<&str> = vec![start];
     while let Some(block) = stack.pop() {
@@ -204,7 +202,7 @@ pub(super) fn reachable_from(
             stack.extend(next.iter().map(String::as_str));
         }
     }
-    seen.into_iter().map(str::to_string).collect()
+    seen
 }
 
 pub(in crate::native) use crate::spirv_module::block_successors_by_label as spirv_block_successors_by_label;

@@ -655,7 +655,8 @@ pub(in crate::native) fn restructure_straddle_loop_merges_with(
     converge_inloop: bool,
     break_aware: bool,
 ) -> Option<Vec<BodyBlock>> {
-    let (lblocks, loop_merges) = forest_loop_merges(blocks, converge_inloop, false);
+    let (lblocks, loop_merges) =
+        super::plan_cache::forest_loop_merges_cached(blocks, converge_inloop, false);
     let lforest = analyze(&lblocks);
     for l in &lforest.loops {
         if !loop_merges.contains_key(&l.header) {
@@ -912,7 +913,8 @@ fn append_straddle_witness_lines(
     break_aware: bool,
     out: &mut Vec<String>,
 ) {
-    let (lblocks, loop_merges) = forest_loop_merges(blocks, converge_inloop, false);
+    let (lblocks, loop_merges) =
+        super::plan_cache::forest_loop_merges_cached(blocks, converge_inloop, false);
     let lforest = analyze(&lblocks);
     for loop_info in &lforest.loops {
         if !loop_merges.contains_key(&loop_info.header) {
@@ -1427,7 +1429,8 @@ pub(in crate::native) fn find_synthesized_cross_arm_shared(
     converge_inloop: bool,
     break_aware: bool,
 ) -> Option<(String, String)> {
-    let (lblocks, loop_merges) = forest_loop_merges(blocks, converge_inloop, false);
+    let (lblocks, loop_merges) =
+        super::plan_cache::forest_loop_merges_cached(blocks, converge_inloop, false);
     let lforest = analyze(&lblocks);
     for l in &lforest.loops {
         if !loop_merges.contains_key(&l.header) {

@@ -770,16 +770,13 @@ pub(in crate::native) fn infer_loop_merges(blocks: &[BodyBlock]) -> HashMap<Stri
         let Some(header_idx) = order.get(&header.name).copied() else {
             continue;
         };
-        let header_reachable = reachable_from(&header.name, &successors);
         let back_preds = predecessors
             .get(&header.name)
             .into_iter()
             .flat_map(|preds| preds.iter())
             .filter(|pred| {
-                header_reachable.contains(*pred)
-                    && doms
-                        .as_ref()
-                        .is_some_and(|d| d.dominates(&header.name, pred))
+                doms.as_ref()
+                    .is_some_and(|d| d.dominates(&header.name, pred))
                     && order
                         .get(*pred)
                         .copied()
@@ -888,7 +885,7 @@ fn infer_continue_target(
     reachable
         .iter()
         .filter(|(target, _)| loop_nodes.contains(*target))
-        .find(|(_, seen)| back_preds.iter().all(|pred| seen.contains(pred)))
+        .find(|(_, seen)| back_preds.iter().all(|pred| seen.contains(pred.as_str())))
         .map(|(target, _)| (*target).clone())
         .or_else(|| {
             back_preds
@@ -926,7 +923,7 @@ fn infer_loop_exit(
         .iter()
         .skip(header_idx + 1)
         .map(|block| &block.name)
-        .find(|candidate| reachable.iter().all(|seen| seen.contains(*candidate)))
+        .find(|candidate| reachable.iter().all(|seen| seen.contains(candidate.as_str())))
         .cloned()
 }
 
@@ -963,7 +960,7 @@ pub(in crate::native) fn infer_switch_merges(blocks: &[BodyBlock]) -> HashMap<St
         for candidate in blocks.iter().skip(start) {
             if reachable
                 .iter()
-                .all(|(_, seen)| seen.contains(&candidate.name))
+                .all(|(_, seen)| seen.contains(candidate.name.as_str()))
                 && reachable
                     .iter()
                     .all(|(target, _)| all_paths_reach_target(target, &candidate.name, &successors))
@@ -1873,7 +1870,7 @@ fn normalize_one_switch_bypass_merge(
         for candidate in blocks.iter().skip(start) {
             if !reachable
                 .iter()
-                .all(|(_, seen)| seen.contains(&candidate.name))
+                .all(|(_, seen)| seen.contains(candidate.name.as_str()))
             {
                 continue;
             }
@@ -1925,7 +1922,7 @@ fn rewrite_switch_bypass_merge(
         .collect::<HashSet<_>>();
     let bypass_preds = blocks
         .iter()
-        .filter(|block| block.name != intermediate && reachable_from_cases.contains(&block.name))
+        .filter(|block| block.name != intermediate && reachable_from_cases.contains(block.name.as_str()))
         .filter(|block| block_successors(block).iter().any(|target| target == merge))
         .map(|block| block.name.clone())
         .collect::<Vec<_>>();

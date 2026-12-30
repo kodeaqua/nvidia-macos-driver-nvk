@@ -4,7 +4,7 @@
 //! and on privatized copies, again after `finalize_loop_role_switches`), and `structured_reject_reason` walks the same ladder
 //! once more. Each attempt needs `forest_loop_merges` and the selection synthesis, and both depend only on the blocks and a few
 //! of the attempt's flags, so attempts that differ in the other flags compute the same thing again. This module caches those two
-//! results for the duration of one planner call and returns a clone of a stored value for an equal input.
+//! results, and the privatized copy made from them, for the duration of one planner call and returns a clone of a stored value for an equal input.
 //!
 //! An entry remembers its whole input: the blocks, the flags that affect the step, and the merge tables the selection synthesis
 //! reads. Blocks hold their body in an `Arc` that is never changed in place while it is shared, so two blocks with the same name,
@@ -13,7 +13,7 @@
 //!
 //! The cache lives only while a `Scope` is held on this thread; outside one it is off. Each table is capped at `MAX_ENTRIES`: a
 //! lookup that misses while the table is full is computed but not stored, which bounds the linear scan. A later `Scope` starts
-//! empty because dropping the outermost one clears both tables.
+//! empty because dropping the outermost one clears every table.
 use super::*;
 use std::cell::RefCell;
 use std::marker::PhantomData;
@@ -31,7 +31,7 @@ pub(super) type Selection = (
 /// `(header, merge, continue_target)` loop merges. Every field is kept, so distinct tables never compare equal.
 type MapsKey = (Vec<(String, String)>, Vec<(String, String, String)>);
 
-const MAX_ENTRIES: usize = 24;
+const MAX_ENTRIES: usize = 256;
 
 #[cfg(test)]
 thread_local! {
@@ -52,11 +52,18 @@ struct SelectionEntry {
     value: Selection,
 }
 
+struct CrossArmEntry {
+    flags: [bool; 2],
+    input: Vec<BodyBlock>,
+    value: Vec<BodyBlock>,
+}
+
 #[derive(Default)]
 struct Cache {
     depth: usize,
     loop_merges: Vec<LoopMergesEntry>,
     selection: Vec<SelectionEntry>,
+    cross_arm: Vec<CrossArmEntry>,
 }
 
 /// Kept apart from `CACHE`: a body's text is asked for while a lookup holds `CACHE` borrowed.
@@ -131,6 +138,7 @@ impl Drop for Scope {
             if cache.depth == 0 {
                 cache.loop_merges.clear();
                 cache.selection.clear();
+                cache.cross_arm.clear();
                 TEXTS.with(|texts| texts.borrow_mut().clear());
             }
         });
@@ -210,6 +218,45 @@ pub(super) fn forest_loop_merges_cached(
             cache.loop_merges.push(LoopMergesEntry {
                 converge_inloop,
                 multi_exit_clone,
+                input: blocks.to_vec(),
+                value: value.clone(),
+            });
+        }
+    });
+    value
+}
+
+/// `privatize_synthesized_cross_arm_shared`: up to 16 rounds of loop and selection synthesis, and the ladder asks for the same
+/// ones with and without a bare exit.
+pub(super) fn cross_arm_cached(
+    blocks: &[BodyBlock],
+    converge_inloop: bool,
+    break_aware: bool,
+) -> Vec<BodyBlock> {
+    let compute = || privatize_synthesized_cross_arm_shared(blocks, converge_inloop, break_aware);
+    if !active() {
+        return compute();
+    }
+    let flags = [converge_inloop, break_aware];
+    let hit = CACHE.with(|cache| {
+        cache
+            .borrow()
+            .cross_arm
+            .iter()
+            .find(|e| e.flags == flags && same_blocks(&e.input, blocks))
+            .map(|e| e.value.clone())
+    });
+    if let Some(value) = hit {
+        #[cfg(test)]
+        HITS.with(|hits| hits.set(hits.get() + 1));
+        return value;
+    }
+    let value = compute();
+    CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.cross_arm.len() < MAX_ENTRIES {
+            cache.cross_arm.push(CrossArmEntry {
+                flags,
                 input: blocks.to_vec(),
                 value: value.clone(),
             });
@@ -515,6 +562,35 @@ mod tests {
         forest_loop_merges_cached(&second_input, false, true);
         forest_loop_merges_cached(&self_loop(2), false, false);
         assert_eq!(hits(), 1);
+    }
+
+    #[test]
+    fn a_repeated_cross_arm_request_hits_and_another_flag_misses() {
+        reset_hits();
+        let blocks = vec![
+            bb("%entry", &["br i1 %a, label %left, label %right"]),
+            bb("%left", &["br i1 %b, label %shared, label %merge"]),
+            bb("%right", &["br i1 %c, label %shared, label %merge"]),
+            bb("%shared", &["br label %merge"]),
+            bb("%merge", &["ret void"]),
+        ];
+        let without = privatize_synthesized_cross_arm_shared(&blocks, true, false);
+        assert!(without.len() > blocks.len(), "the shared arm is cloned");
+        let _scope = Scope::enter();
+        cross_arm_cached(&blocks, true, false);
+        reset_hits();
+        let again = cross_arm_cached(&blocks, true, false);
+        assert_eq!(hits(), 1);
+        assert_eq!(format!("{again:?}"), format!("{without:?}"));
+        assert!(!CACHE.with(|cache| {
+            cache
+                .borrow()
+                .cross_arm
+                .iter()
+                .any(|entry| entry.flags == [true, true])
+        }));
+        cross_arm_cached(&blocks, true, true);
+        assert_eq!(CACHE.with(|cache| cache.borrow().cross_arm.len()), 2);
     }
 
     #[test]

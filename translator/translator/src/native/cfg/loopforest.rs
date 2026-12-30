@@ -155,11 +155,11 @@ pub(in crate::native) fn analyze(blocks: &[BodyBlock]) -> LoopForest {
         })
         .collect();
 
-    let bodies: Vec<HashSet<String>> = loops
+    let bodies: Vec<HashSet<&str>> = loops
         .iter()
-        .map(|l| l.body.iter().cloned().collect())
+        .map(|l| l.body.iter().map(String::as_str).collect())
         .collect();
-    let headers: Vec<String> = loops.iter().map(|l| l.header.clone()).collect();
+    let headers: Vec<&str> = loops.iter().map(|l| l.header.as_str()).collect();
     let parents: Vec<Option<String>> = (0..loops.len())
         .map(|i| {
             let mut best: Option<usize> = None;
@@ -167,7 +167,7 @@ pub(in crate::native) fn analyze(blocks: &[BodyBlock]) -> LoopForest {
                 if i == j || headers[i] == headers[j] {
                     continue;
                 }
-                if bodies[j].contains(&headers[i])
+                if bodies[j].contains(headers[i])
                     && bodies[i].is_subset(&bodies[j])
                     && bodies[i].len() < bodies[j].len()
                 {
@@ -177,7 +177,7 @@ pub(in crate::native) fn analyze(blocks: &[BodyBlock]) -> LoopForest {
                     }
                 }
             }
-            best.map(|j| headers[j].clone())
+            best.map(|j| headers[j].to_string())
         })
         .collect();
     for (i, parent) in parents.into_iter().enumerate() {

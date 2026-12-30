@@ -45,6 +45,9 @@
   decoder is one. Eight such reads return the right values on a GTX 1660 SUPER (`tools/test_byte_view_helpers_gpu.m`).
 - The batch kernels of Metal Performance Shaders' pooling gradient translate. They name texture lists that the kernel's
   constants switch off, and the translator took those for textures it had lost. They pass validation; not run on a GPU.
+- Shaders translate faster on first use. The control-flow planner no longer repeats steps it already did for the same blocks:
+  the two slowest cached shaders go from 31 s to 14 s, and 12,860 cached shaders from 561 s to 453 s in total, with every
+  output identical. Shaders already in the cache are not affected.
 
 ## Fork changes after 3.4.1 (3.4.2-nvk)
 

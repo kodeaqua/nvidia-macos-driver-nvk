@@ -380,7 +380,7 @@ pub(in crate::native) fn structured_plan_ladder(
     }
     if blocks.len() <= CROSS_ARM_EDGE_MAX_BLOCKS {
         for &(dcv, dbr) in &[(true, true), (force_converge, false), (true, false)] {
-            let cloned = privatize_synthesized_cross_arm_shared(blocks, dcv, dbr);
+            let cloned = super::plan_cache::cross_arm_cached(blocks, dcv, dbr);
             if cloned.len() != blocks.len() && cloned.len() <= CROSS_ARM_EDGE_MAX_BLOCKS {
                 for &(cv, br) in &[(force_converge, false), (true, false), (true, true)] {
                     if let Some(plan) =

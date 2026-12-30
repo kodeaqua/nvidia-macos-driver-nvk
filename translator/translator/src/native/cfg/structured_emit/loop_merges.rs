@@ -56,14 +56,13 @@ pub(in crate::native) fn normalize_continue_selection_merge_targets(
             let info = &loop_merges[&loop_header];
             let selection_names = blocks
                 .iter()
+                .filter(|block| {
+                    branch_merges_by_header.get(&block.name) == Some(&info.continue_target)
+                        && !loop_merges.contains_key(&block.name)
+                })
                 .map(|block| block.name.clone())
                 .collect::<Vec<_>>();
             for selection_name in selection_names {
-                if loop_merges.contains_key(&selection_name)
-                    || branch_merges_by_header.get(&selection_name) != Some(&info.continue_target)
-                {
-                    continue;
-                }
                 let Some((true_target, false_target)) = blocks
                     .iter()
                     .find(|block| block.name == selection_name)
