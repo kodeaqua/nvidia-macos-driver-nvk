@@ -34,5 +34,6 @@ cp "$BUILD/BUILD.txt" "$BUILD/source-inputs.txt" "$BUILD/exports.txt" "$OUT/nvk/
 export BUILD
 run_parallel "$WORK/tests" \
   'queue-finish=python3 "$ROOT/tools/test_nvk_queue_finish.py" "$BUILD/mesa"' \
+  'low-memory=python3 "$ROOT/tools/test_nvk_low_memory.py" "$BUILD/mesa"' \
   'small-bar=python3 "$ROOT/tools/test_nvk_small_bar_memory.py" --mesa "$BUILD/mesa" --headers "$WORK/vulkan-headers/include" --output "$WORK/small-bar"'
 pack nvk

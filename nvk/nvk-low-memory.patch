@@ -1,0 +1,71 @@
+--- a/src/nouveau/vulkan/nvk_descriptor_table.c
++++ b/src/nouveau/vulkan/nvk_descriptor_table.c
+@@ -164,6 +164,7 @@
+                                   uint32_t *index_out)
+ {
+    VkResult result;
++   bool grow_failed = false;
+ 
+    while (1) {
+       uint32_t index;
+@@ -173,7 +174,8 @@
+        */
+       const bool can_take_fresh = table->next_desc < table->max_alloc;
+       if (table->free_count > 0 &&
+-          (table->free_count > table->free_quarantine || !can_take_fresh)) {
++          (table->free_count > table->free_quarantine || !can_take_fresh ||
++           grow_failed)) {
+          index = table->free_table[table->free_head];
+          table->free_head = (table->free_head + 1) % table->alloc;
+          table->free_count--;
+@@ -187,8 +189,12 @@
+ 
+          result = nvk_descriptor_table_grow_locked(dev, table,
+                                                    table->alloc * 2);
+-         if (result != VK_SUCCESS)
+-            return result;
++         if (result != VK_SUCCESS) {
++            if (table->free_count == 0)
++               return result;
++            grow_failed = true;
++            continue;
++         }
+ 
+          assert(table->next_desc < table->alloc);
+          index = table->next_desc++;
+--- a/src/nouveau/vulkan/nvkmd/nvrm/nvkmd_nvrm_va.c
++++ b/src/nouveau/vulkan/nvkmd/nvrm/nvkmd_nvrm_va.c
+@@ -197,14 +197,17 @@
+ 		case 0xC:
+ 		case 0xD:
+ 		case 0xE:
+-			if (!nvkmd_nvrm_fill_compressed_kind(&params, pte_kind, false))
++			if (!nvkmd_nvrm_fill_compressed_kind(&params, pte_kind, false)) {
++				nvkmd_va_free(&va->base);
+ 				return vk_errorf(log_obj, VK_ERROR_OUT_OF_DEVICE_MEMORY, "NV50_MEMORY_VIRTUAL: compressed pte_kind %#x disabled", pte_kind);
++			}
+ 			break;
+ 		case 0:
+ 		case 0x6:
+ 			break;
+ 		default:
+ 			fprintf(stderr, "[!] unsupported pte_kind(%#x)\n", pte_kind);
++			nvkmd_va_free(&va->base);
+       /* NVMTL apps-rmreason: the RM status rides back in the VkResult's message, not only on a stderr nobody reads */
+ 			return vk_errorf(log_obj, VK_ERROR_UNKNOWN, "NV50_MEMORY_VIRTUAL: unsupported pte_kind %#x", pte_kind);
+ 	}
+@@ -216,13 +219,13 @@
+       /* NVMTL apps-rmreason: the RM status rides back in the VkResult's message, not only on a stderr nobody reads */
+       return vk_errorf(log_obj, VK_ERROR_UNKNOWN, "nvRmApiAlloc(NV50_MEMORY_VIRTUAL, pte_kind %#x) -> NV_STATUS %#x", pte_kind, nvRes);
+    }
++   va->hMemoryVirt = hMemoryVirt;
+    if (pte_kind != 0 && params.format != pte_kind) {
+       fprintf(stderr, "[!] params.format(%#x) != pte_kind(%#x)\n", params.format, pte_kind);
+       nvkmd_va_free(&va->base);
+       /* NVMTL apps-rmreason: the RM status rides back in the VkResult's message, not only on a stderr nobody reads */
+       return vk_errorf(log_obj, VK_ERROR_UNKNOWN, "NV50_MEMORY_VIRTUAL: RM gave format %#x for pte_kind %#x", params.format, pte_kind);
+    }
+-   va->hMemoryVirt = hMemoryVirt;
+    va->base.addr = params.offset;
+    va->base.pte_kind = (uint8_t)params.format;
+ 

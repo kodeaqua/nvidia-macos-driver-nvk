@@ -1,5 +1,8 @@
 ## Fork changes after 3.4.2
 
+- With GPU memory full, creating a texture view or sampler takes a released descriptor slot when the descriptor table
+  cannot grow. It failed although up to 4,096 released slots were free. Three failed GPU address allocations no longer leak.
+  Needs a rebuilt NVK library; tested on the host only.
 - A frame that reaches the panel more than 100 ms late no longer freezes the display until a restart. Presenting resumes
   once the display engine reports the frame, and the swap path is not turned off meanwhile. A display mode change that
   loses its completion, or a frame that never lands, still stops that display. Tested on the host only.

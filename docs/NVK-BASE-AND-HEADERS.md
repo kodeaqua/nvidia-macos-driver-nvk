@@ -14,7 +14,7 @@ frees NVK's indirect-copy shader at device teardown, limits 64-bit float
 atomics to Turing and newer, and carries NIL image-layout error handling,
 Vulkan runtime buffer-alignment and memory-budget helpers, NIR fixes and a Zink
 resolve fix. The release archive matches the `mesa-26.3.2` tag file for file.
-All 48 patches of the default `3.1` NVK chain, the `3.0` and `2.8` chains and
+All 49 patches of the default `3.1` NVK chain, the `3.0` and `2.8` chains and
 the optional `nvk-upstream-nak` patch apply without fuzz after two rebases:
 the `nvk-macos` device-teardown hunk follows the new `copy_indirect` free, and
 the SuStGa hunks that 26.3.2 now contains left `nvk-upstream-nak-nov2026`.
