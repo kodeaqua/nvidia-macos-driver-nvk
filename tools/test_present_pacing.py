@@ -6,6 +6,8 @@ root = Path(__file__).resolve().parents[1]
 source = (root / "plugin/NVMTLObjects.m").read_text()
 start = source.index("static int fps;", source.index("- (void)nvmtlRecordDrawable:"))
 end = source.index("\n    }", start)
+stats = source[source.index("static _Atomic uint64_t frames, t0;", end):source.index("                uint64_t wns = 0, waits = 0;", end)]
+finish = source[source.index("                lastn = n;", end):source.index("\n            }", source.index("                lastn = n;", end))]
 program = r"""
 #include <assert.h>
 #include <dispatch/dispatch.h>
@@ -35,7 +37,25 @@ static int fake_sleep(const struct timespec *request, struct timespec *remaining
 static void present(void) {
 """ + source[start:end] + r"""
 }
+static _Atomic int reports;
+#undef clock_gettime_nsec_np
+#define clock_gettime_nsec_np(clock) timestamp
+static void sample(uint64_t timestamp) {
+""" + stats + r"""
+        assert(n > lastn);
+        assert(lastwns == lastwaits && lastwaits == reports);
+        uint64_t wns = ++reports, waits = wns;
+""" + finish + r"""
+    }
+}
 int main(void) {
+    sample(100);
+    sample(99);
+    assert(reports == 0);
+    dispatch_apply(128, DISPATCH_APPLY_AUTO, ^(size_t i) { sample(2000000100ull + i); });
+    assert(reports == 1);
+    sample(4000000300ull);
+    assert(reports == 2);
     setenv("NVMTL_FPS_LIMIT", "60", 1);
     dispatch_apply(128, DISPATCH_APPLY_AUTO, ^(size_t i) { (void)i; present(); });
     assert(initializations == 1 && waits == 127);

@@ -9995,9 +9995,10 @@ static void nvmtl_late_present(void) {
     CFStringRef key = CFSTR("nullmoth-frame-late");
     CFDictionaryRef d = CFDictionaryCreate(kCFAllocatorDefault, (const void **)&key, (const void **)&cn, 1,
                                            &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    kern_return_t kr = d ? IORegistryEntrySetCFProperties(svc, d) : KERN_FAILURE;
-    if (d) CFRelease(d);
     CFRelease(cn);
+    if (!d) return;
+    kern_return_t kr = IORegistryEntrySetCFProperties(svc, d);
+    CFRelease(d);
     if (kr != KERN_SUCCESS) { state = 0; nvlog("late-frame report refused (0x%x): reporting is off for this process", kr); }
 }
 - (void)nvmtlRecordDrawable:(id<MTLDrawable>)drawable presentation:(dispatch_block_t)action {
@@ -10033,17 +10034,20 @@ static void nvmtl_late_present(void) {
             off = (NVMTL_RELEASE && !nvmtl_process_env_on()) || (e && *e && *e != '0');
         });
         if (!off) {
-            static _Atomic uint64_t frames, t0, lastn, lastwns, lastwaits;
-            const uint64_t n = atomic_fetch_add(&frames, 1) + 1;
+            static _Atomic uint64_t frames, t0;
+            atomic_fetch_add_explicit(&frames, 1, memory_order_relaxed);
             const uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
             uint64_t t = atomic_load(&t0);
-            if (!t) atomic_store(&t0, now);
-            else if (now - t >= 2000000000ull) {
+            if (!t) atomic_compare_exchange_strong(&t0, &t, now);
+            else if (now > t && now - t >= 2000000000ull &&
+                     atomic_compare_exchange_strong(&t0, &t, UINT64_MAX)) {
+                static uint64_t lastn, lastwns, lastwaits;
+                const uint64_t n = atomic_load(&frames);
                 uint64_t wns = 0, waits = 0;
                 nvmtl_vk_submit_wait_stats(&wns, &waits);
-                const uint64_t dn = n - atomic_load(&lastn);
-                const uint64_t dwns = wns - atomic_load(&lastwns);
-                const uint64_t dwaits = waits - atomic_load(&lastwaits);
+                const uint64_t dn = n - lastn;
+                const uint64_t dwns = wns - lastwns;
+                const uint64_t dwaits = waits - lastwaits;
                 const double secs = (double)(now - t) / 1e9;
                 nvlog("fps: %.2f over %.1f s (%llu frames, %llu total); CPU blocked on the GPU %.1f%% of wall "
                       "across %llu submits (%.2f ms each, %.1f submits per frame)",
@@ -10094,8 +10098,10 @@ static void nvmtl_late_present(void) {
                           d[15], d[16], d[13], d[20], d[21], d[22], d[23], d[17], d[12], d[14], d[24], d[25]);
                     memcpy(lasth, h, sizeof lasth);
                 }
-                atomic_store(&t0, now); atomic_store(&lastn, n);
-                atomic_store(&lastwns, wns); atomic_store(&lastwaits, waits);
+                lastn = n;
+                lastwns = wns;
+                lastwaits = waits;
+                atomic_store(&t0, now);
             }
         }
     }
