@@ -918,7 +918,9 @@ class NVRMNVDAFramebuffer : public IOFramebuffer {
     bool flipToMemory(struct NvKmsKapiMemory *mem, unsigned w, unsigned h, unsigned pitch, int *rcOut,
                       bool pure = false, UInt64 cookie = 0, UInt32 sid = 0, UInt32 writer = 0, UInt64 traceFlip = 0, bool waitForLatch = false,
                       int scanoutBpc = -1, bool l10r = false);
-    bool fSubmissionSeen = false, fSubmissionFaulted = false;
+    bool fSubmissionSeen = false, fSubmissionFaulted = false, fFaultRecoverable = false;
+    struct NvKmsKapiSurface *fSubmittedSurf = nullptr;
+    bool submissionBlocked();
     // When the tracked flip was committed, so a flip still pending can be told late (another period will do) from
     // stuck (kFlipStuckUs since its submit, the head is faulted).
     uint64_t fFlipSubmitAbs = 0;
@@ -2899,12 +2901,22 @@ void NVRMNVDAFramebuffer::flipFaultLog(const char *why)
     FBLOG("presentation blocked: %s on head %u (%llu us since its submit; latch waits %d timeouts %d late %d max %d us)",
           why, fHead, (unsigned long long)(ns / 1000), gFlipLatchWaits, gFlipLatchTimeouts, gFlipLatchLate, gFlipLatchMaxUs);
 }
+bool NVRMNVDAFramebuffer::submissionBlocked()
+{
+    if (!fSubmissionFaulted) return false;
+    if (!fFaultRecoverable || !primaryGate().owned() || !rmGpuReady() || !waitFlipDone(0)) return true;
+    uint64_t ns = 0; absolutetime_to_nanoseconds(mach_absolute_time() - fFlipSubmitAbs, &ns);
+    if (fSubmittedSurf) fFrontSurf = fSubmittedSurf;
+    fSubmissionFaulted = fFaultRecoverable = false;
+    FBLOG("presentation resumed on head %u: the late flip landed within %llu us of its submit", fHead, (unsigned long long)(ns / 1000));
+    return false;
+}
 NvBool NVRMNVDAFramebuffer::submitConfig(struct NvKmsKapiRequestedModeSetConfig *cfg,
                                             struct NvKmsKapiModeSetReplyConfig *rep, NvBool commit, bool bootstrap,
                                             bool cursorOnly, bool frame, int hdrMode, bool deferLatch, bool waitForLatch, IOIndex modeDepth,
                                             const NVRMFrameTraceInfo *frameTrace)
 {
-    if (!fKms || !fDev || !cfg || !rep || fHead >= 8 || fSubmissionFaulted || fHidden) return NV_FALSE;
+    if (!fKms || !fDev || !cfg || !rep || fHead >= 8 || fHidden || submissionBlocked()) return NV_FALSE;
     if (fStandby && !fOwnsHead) return NV_FALSE;
     const bool surround = fSurActive || fSurBuilding;
     if (surround && cursorOnly) return NV_FALSE;
@@ -2963,6 +2975,7 @@ NvBool NVRMNVDAFramebuffer::submitConfig(struct NvKmsKapiRequestedModeSetConfig 
         while (prior == kPriorLate && !frame) prior = priorFlipState();
         if (prior == kPriorStuck) {
             flipFaultLog("prior completion unavailable");
+            fFaultRecoverable = !surround;
             fSubmissionFaulted = true; return NV_FALSE;
         }
         if (prior == kPriorLate) {
@@ -3083,6 +3096,7 @@ NvBool NVRMNVDAFramebuffer::submitConfig(struct NvKmsKapiRequestedModeSetConfig 
         setProperty("NVRMFirstPrimaryFlipMs", (unsigned long long)(ns / 1000000), 64);
     }
     fSubmissionSeen = true;
+    fSubmittedSurf = head.layerRequestedConfig[NVKMS_KAPI_LAYER_PRIMARY_IDX].config.surface;
     fFlipSubmitAbs = submit0;
     // A buffered copy owns both scanouts until a subsequent poll confirms the latch.
     if (deferLatch) return NV_TRUE;
@@ -3121,6 +3135,7 @@ NvBool NVRMNVDAFramebuffer::submitConfig(struct NvKmsKapiRequestedModeSetConfig 
         if (ns / 1000 >= kFlipStuckUs) break;
     }
     flipFaultLog("submitted completion unavailable");
+    fFaultRecoverable = !surround && modeDepth < 0;
     fSubmissionFaulted = true; return NV_FALSE;
 }
 
@@ -4911,7 +4926,7 @@ IOReturn NVRMNVDAFramebuffer::switchMode(IODisplayModeID id, const struct NvKmsK
     NVRMHeadGate primary(startLock(), primaryGate(), true);
     if (!primary.valid() || OSAddAtomic(0, &fStopping)) return kIOReturnNotReady;
     if (fSurActive || fHidden) return kIOReturnUnsupportedMode;
-    if (fSubmissionFaulted) return kIOReturnNotReady;
+    if (submissionBlocked()) return kIOReturnNotReady;
     if (!fKms || !fDev || !fMem || fConsoleAperture) return kIOReturnNotReady;
     if (hdr && !testOnly) {
         const IOReturn status = admitHdrMode();
@@ -6493,9 +6508,9 @@ bool NVRMNVDAFramebuffer::copyPresentSupported() const
 
 bool NVRMNVDAFramebuffer::copyPresentReady()
 {
-    return copyPresentSupported() && !OSAddAtomic(0, &fStopping) && !fSubmissionFaulted &&
+    return copyPresentSupported() && !OSAddAtomic(0, &fStopping) &&
         fKms && fDev && fSurf && fModeSet && !fConsoleAperture && fPowerOn &&
-        !fHeadSlept && !fDpyLost && fHead < 8 && rmGpuReady();
+        !fHeadSlept && !fDpyLost && fHead < 8 && rmGpuReady() && !submissionBlocked();
 }
 
 bool NVRMNVDAFramebuffer::copyFlipPending()
@@ -6815,7 +6830,7 @@ IOReturn NVRMNVDAFramebuffer::copyScanout(const NVRMScanoutCopy &frame, NVRMScan
     if (!display.valid()) return kIOReturnNoMemory;
     auto *lock = startLock();
     NVRMHeadGate primary(lock, primaryGate(), false);
-    if (!primary.valid() || OSAddAtomic(0, &fStopping) || fSubmissionFaulted || !managesScanoutCopy() ||
+    if (!primary.valid() || OSAddAtomic(0, &fStopping) || submissionBlocked() || !managesScanoutCopy() ||
         fScanConsole || fConsoleCopied || fConsoleAperture || fSurActive || fHidden || fHeadSlept || fDpyLost ||
         !fKms || !fDev || !fMem || !fKva || !fSurf || !fModeSet || !rmGpuReady() ||
         frame.generation != fScanoutGeneration) return kIOReturnNotReady;
@@ -6864,7 +6879,7 @@ void NVRMNVDAFramebuffer::demoteScanout()
     fScanDemoted = fScanDemoted || fScan30 || fScanWant30;
     fScanWant30 = false;
     if (!fScan30 || !fKms || !fDev || !fMem || !fKva || !fSurf || !fModeSet ||
-        fHeadSlept || fConsoleAperture || fSubmissionFaulted || !rmGpuReady()) return;
+        fHeadSlept || fConsoleAperture || submissionBlocked() || !rmGpuReady()) return;
     int rc = -1;
     setScanout30(false, &rc);
 }
@@ -6923,12 +6938,15 @@ bool NVRMNVDAFramebuffer::flipToMemory(struct NvKmsKapiMemory *mem, unsigned w, 
                                    unsigned pitch, int *rcOut, bool pure, UInt64 cookie,
                                    UInt32 sid, UInt32 writer, UInt64 traceFlip, bool waitForLatch, int scanoutBpc, bool l10r)
 {
-    if (fSubmissionFaulted) return false;
     retain();
     NVRMCallReference callReference(this);
     if (fStandby) return false;
     NVRMHeadGate primary(startLock(), primaryGate(), !pure);
-    if (!primary.valid() || OSAddAtomic(0, &fStopping) || fSubmissionFaulted || fHidden || fHeadSlept) return false;
+    if (!primary.valid() || OSAddAtomic(0, &fStopping) || fHidden || fHeadSlept) return false;
+    if (submissionBlocked()) {
+        if (rcOut && fFaultRecoverable) *rcOut = (int)NV_KMS_FLIP_RESULT_IN_PROGRESS;
+        return false;
+    }
     if (mem) {
         if (l10r ? !canFlipL10r() : (fScan30 || fScanWant30 || fScanConsole)) return false;
         const UInt64 bytes = gAllocations.size(mem, cookie);
@@ -6974,10 +6992,10 @@ bool NVRMNVDAFramebuffer::flipToMemory(struct NvKmsKapiMemory *mem, unsigned w, 
             if (prior != kPriorDone) {
                 if (prior == kPriorStuck) {
                     flipFaultLog("prior completion unavailable (surface reuse)");
-                    fSubmissionFaulted = true;
+                    fSubmissionFaulted = fFaultRecoverable = true;
                 }
                 if (prior == kPriorLate) OSIncrementAtomic((volatile SInt32 *)&gFlipLatchLate);
-                if (rcOut) *rcOut = prior == kPriorLate ? (int)NV_KMS_FLIP_RESULT_IN_PROGRESS : -1;
+                if (rcOut) *rcOut = (int)NV_KMS_FLIP_RESULT_IN_PROGRESS;
                 return false;
             }
             fKms->destroySurface(fDev, entry.surf);
@@ -7057,7 +7075,8 @@ bool NVRMNVDAFramebuffer::flipToMemory(struct NvKmsKapiMemory *mem, unsigned w, 
         OSAddAtomic64(us, &gFlipUsSum); OSAddAtomic64(1, &gFlipN); if (us > gFlipUsMax) gFlipUsMax = us; }
     // IN_PROGRESS on a refusal is the previous flip still on its way (submitConfig's late path, or NVKMS's own answer
     // to a flip over an outstanding one): the caller keeps its frame and presents the next.
-    int rc = ok ? (int)rep->flipResult : rep->flipResult == NV_KMS_FLIP_RESULT_IN_PROGRESS ? (int)NV_KMS_FLIP_RESULT_IN_PROGRESS : -1;
+    const bool landing = rep->flipResult == NV_KMS_FLIP_RESULT_IN_PROGRESS || (fSubmissionFaulted && fFaultRecoverable);
+    int rc = ok ? (int)rep->flipResult : landing ? (int)NV_KMS_FLIP_RESULT_IN_PROGRESS : -1;
     IOFree(cfg, sizeof *cfg); IOFree(rep, sizeof *rep);
     if (rcOut) *rcOut = rc;
     const bool accepted = ok && rc == NV_KMS_FLIP_RESULT_SUCCESS;

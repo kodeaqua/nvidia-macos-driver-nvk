@@ -1,5 +1,8 @@
 ## Fork changes after 3.4.2
 
+- A frame that reaches the panel more than 100 ms late no longer freezes the display until a restart. Presenting resumes
+  once the display engine reports the frame, and the swap path is not turned off meanwhile. A display mode change that
+  loses its completion, or a frame that never lands, still stops that display. Tested on the host only.
 - Windows and other surfaces whose size does not end on a memory page boundary use the GPU's direct copy into the surface.
   They fell back to a slower copy through the CPU. On a GTX 1660 SUPER with the surface memory window full, a 1283x801
   surface takes 0.43 ms per frame instead of 0.93 ms, and half the CPU time.

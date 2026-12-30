@@ -135,6 +135,7 @@ struct NVRMNVDAFramebuffer {
     void *fKms = this, *fDev = this;
     bool fCopyPresent = true, fCopyAwaitingLatch = false;
     bool fSubmissionSeen = false, fSubmissionFaulted = false;
+    bool submissionBlocked() const { return fSubmissionFaulted; }
     bool fModeSet = true, fConsoleAperture = false, fPowerOn = true, fHeadSlept = false, fDpyLost = false;
     bool pending = false, statusAvailable = true, canAllocate = true, accept = true;
     IOReturn gpuCopyResult = kIOReturnSuccess;

@@ -131,6 +131,7 @@ struct FB {
     bool fScan30 = false, fScanWant30 = false, fScanDemoted = false, fDviModeValidation = false;
     bool fHdrActive = false, fModeSet = true, fConsoleCopied = false, fConsoleAperture = false;
     bool fHeadSlept = false, fDpyLost = false, fSubmissionFaulted = false, fSurActive = false, fHidden = false;
+    bool submissionBlocked() const { return fSubmissionFaulted; }
     bool gpuReady = true, canFlip = true, allowHdrLink = true;
     int linkBpc = 0;
     int fStopping = 0, flipResult = -1, flips = 0, closes = 0, validations = 0;

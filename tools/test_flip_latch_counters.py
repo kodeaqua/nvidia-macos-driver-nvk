@@ -45,6 +45,7 @@ body = waiter[waiter.index('bool NVRMNVDAFramebuffer::waitFlipDone'):].replace('
 vbl_body = lift_body('uint64_t NVRMNVDAFramebuffer::vblPeriodAbs()')
 wait_us_body = lift_body('uint64_t NVRMNVDAFramebuffer::flipWaitUs()')
 prior_body = lift_body('int NVRMNVDAFramebuffer::priorFlipState()')
+blocked_body = lift_body('bool NVRMNVDAFramebuffer::submissionBlocked()')
 safety = (root / 'kexts/NVRMFB/fb/nvrm-fb-safety.h').read_text()
 m0 = safety.index('static inline int nvrmFlipLatchMode')
 latch_mode = safety[m0:safety.index('\n}\n', m0) + 3]   # the shipped rate rule, run as is
@@ -131,10 +132,15 @@ struct Kms {
 struct NvKmsKapiDisplayModeTimings { uint32_t pixelClockHz=0,hTotal=0,vTotal=0; };
 struct Rep { NvKmsFlipResult flipResult = NV_KMS_FLIP_RESULT_SUCCESS; };
 struct FB {
-    Kms *fKms=nullptr; void *fDev=this; unsigned fHead=0; bool fSubmissionFaulted=false, fSubmissionSeen=false;
+    Kms *fKms=nullptr; void *fDev=this; unsigned fHead=0; bool fSubmissionFaulted=false, fSubmissionSeen=false, fFaultRecoverable=false;
+    int *fSubmittedSurf=nullptr, *fFrontSurf=nullptr; bool gpuReady=true, gateOwned=true; int modeDepth=-1;
+    bool rmGpuReady() const { return gpuReady; }
+    bool submissionBlocked() {
+BLOCKED_BODY
+    }
     bool fCopyAwaitingLatch=false;
-    struct { bool owned() const { return true; } } gate;
-    auto &primaryGate() { return gate; }
+    struct Gate { bool held; bool owned() const { return held; } };
+    Gate primaryGate() const { return {gateOwned}; }
     NvU32 fSubmissionHeads = 0;
     NVRMFrameTraceSlot fNmFrameTraceSlots[8] = {};
     bool surround = false;
@@ -272,6 +278,24 @@ int main() {
       f.fSubmissionSeen = true; f.fFlipSubmitAbs = mach_absolute_time(); Rep rep;
       assert(f.priorWait(&rep, false) == NV_TRUE && !f.fSubmissionFaulted && "a mode set waits a late flip out");
       assert(gFlipLatchLate == 0 && "a mode set's wait is not a skipped present"); }
+    for (int depth = -1; depth < 1; depth++) {
+      int shown = 0, submitted = 0;
+      Kms k; k.mode=STUCK; FB f; f.fKms=&k; f.mode(148500000, 2200, 1125); reset();
+      f.fFrontSurf = &shown; f.fSubmittedSurf = &submitted; f.modeDepth = depth;
+      assert(f.waitComplete(false, true) == NV_FALSE && f.fSubmissionFaulted);
+      assert(f.submissionBlocked() && f.fFrontSurf == &shown);
+      k.mode = FAIL; assert(f.submissionBlocked());
+      k.mode = COMPLETE;
+      f.gpuReady = false; assert(f.submissionBlocked()); f.gpuReady = true;
+      f.gateOwned = false; assert(f.submissionBlocked()); f.gateOwned = true;
+      const bool blocked = f.submissionBlocked();
+      assert(blocked == (depth >= 0) && f.fSubmissionFaulted == blocked);
+      assert(f.fFrontSurf == (blocked ? &shown : &submitted)); }
+    for (const bool grouped : {false, true}) {
+      Kms k; k.mode=STUCK; FB f; f.fKms=&k; f.mode(148500000, 2200, 1125); reset(); f.surround = grouped;
+      f.fSubmissionSeen = true; f.fFlipSubmitAbs = mach_absolute_time() - 150000000ull; Rep rep;
+      assert(f.priorWait(&rep, true) == NV_FALSE && f.submissionBlocked());
+      k.mode = COMPLETE; assert(f.submissionBlocked() == grouped); }
     // Knob off: the wait is bypassed and no counter moves.
     { Kms k; k.mode=STUCK; FB f; f.fKms=&k; f.mode(148500000, 2200, 1125); reset(); gFlipLatch=0;
       assert(f.waitComplete(false, true) == NV_TRUE);
@@ -289,7 +313,7 @@ int main() {
 def build_and_run(region_text):
     src = (fixture.replace('WAIT_REGION', region_text).replace('PRIOR_REGION', prior_region)
            .replace('STATICS', statics).replace('WAITER', body).replace('VBL_BODY', vbl_body)
-           .replace('WAIT_US_BODY', wait_us_body).replace('PRIOR_BODY', prior_body).replace('STUCK_LINE', stuck_line).replace('LATCH_MODE', latch_mode))
+           .replace('WAIT_US_BODY', wait_us_body).replace('PRIOR_BODY', prior_body).replace('BLOCKED_BODY', blocked_body).replace('STUCK_LINE', stuck_line).replace('LATCH_MODE', latch_mode))
     with tempfile.TemporaryDirectory() as d:
         cpp = pathlib.Path(d) / 'tc.cpp'; binp = pathlib.Path(d) / 'tc'
         cpp.write_text(src)
@@ -316,6 +340,13 @@ helper = source[source.index('void NVRMNVDAFramebuffer::flipFaultLog'):]
 helper = helper[:helper.index('\n}\n')]
 for needle in ('us since its submit', 'latch waits %d timeouts %d late %d max %d us', 'gFlipLatchTimeouts', 'gFlipLatchMaxUs'):
     assert needle in helper, f'the head-fault line lost {needle!r}'
+recover = 'fSubmissionFaulted = fFaultRecoverable = false;'
+assert blocked_body.count(recover) == 1
+shipped_blocked, blocked_body = blocked_body, blocked_body.replace(recover, '')
+r = build_and_run(region)
+assert r.returncode != 0, 'negative control passed -- the test does not detect a fault that never clears'
+blocked_body = shipped_blocked
+print('negative control (a landed flip leaves the head faulted): FAILS as required')
 assert source.count('presentation blocked') == 1, 'a head fault logs outside flipFaultLog'
 print('head-fault line: carries time since submit and the latch counters')
 rate_control = region.replace('nvrmFlipLatchMode(gFlipLatch, gFlipLatchAuto, flipWaitUs() * 800ull) == 2', 'gFlipLatch == 2')
