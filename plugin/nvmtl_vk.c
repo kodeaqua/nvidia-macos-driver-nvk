@@ -10685,7 +10685,14 @@ static nvk_buffer *nvmtl_host_pages(nvk_buffer *cache, void *base, size_t bytes,
 static void nvmtl_host_pages_done(nvk_buffer *cache, nvk_buffer *hb) { if (hb && hb != cache) nvmtl_vk_buffer_destroy(hb); }
 // NV12 planes can start inside a page. The caller verifies that rounding the
 // plane down stays inside its IOSurface mapping. Upload and readback import the
-// same whole-page span, never rounded past the supplied allocation end.
+// same whole-page span. It ends with the page holding the allocation's last byte,
+// which is mapped whole; copies are still checked against the exact allocation.
+static size_t nvmtl_host_owned_span(uintptr_t base, size_t bytes)
+{
+    const uintptr_t page = vm_page_size, end = base + bytes;
+    if (end < base || end > UINTPTR_MAX - (page - 1)) return 0;
+    return (((end + page - 1) & ~(page - 1)) - base) & ~(g_host_align - 1);
+}
 static int nvmtl_host_page_span(void **base, size_t *bytes, size_t bpp, size_t row,
                                 uint32_t w, uint32_t h, size_t *offset)
 {
@@ -10697,7 +10704,7 @@ static int nvmtl_host_page_span(void **base, size_t *bytes, size_t bpp, size_t r
     const uintptr_t b = (uintptr_t)*base;
     const size_t at = b & (g_host_align - 1);
     if (need > *bytes || at % bpp || *bytes > SIZE_MAX - at || *bytes > UINTPTR_MAX - b) return -1;
-    const size_t span = (*bytes + at) & ~(g_host_align - 1);
+    const size_t span = nvmtl_host_owned_span(b - at, *bytes + at);
     if (span < at || need > span - at) return -1;
     *base = (void *)(b - at); *bytes = span; *offset = at;
     return 0;
@@ -10795,7 +10802,7 @@ static int nvmtl_vk_image_write_host_pair_impl(nvk_queue *q, const nvmtl_host_pl
             return -1;
         offsets[i] = offset;
     }
-    bytes &= ~(g_host_align - 1);
+    bytes = nvmtl_host_owned_span((uintptr_t)base, bytes);
     nvk_buffer tmp, *host = nvmtl_host_pages(cache, base, bytes, &tmp);
     if (!host) return -1;
     nvk_cmdbuf cmd;

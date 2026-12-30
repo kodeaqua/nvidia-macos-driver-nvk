@@ -1,5 +1,8 @@
 ## Fork changes after 3.4.2
 
+- Windows and other surfaces whose size does not end on a memory page boundary use the GPU's direct copy into the surface.
+  They fell back to a slower copy through the CPU. On a GTX 1660 SUPER with the surface memory window full, a 1283x801
+  surface takes 0.43 ms per frame instead of 0.93 ms, and half the CPU time.
 - Shaders that read single texels of a cube map (`texturecube.read`) get the texture's own data at every mip level. They
   read wrong values, because the shader expected a 2D array where the driver binds a cube. Cube arrays read this way
   failed to create a pipeline and now work.

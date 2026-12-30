@@ -10,7 +10,7 @@ sys.path.insert(0, str(root / 'tools/rotation'))
 from test_support import method
 
 source = (root / 'plugin/nvmtl_vk.c').read_text()
-body = method(source, 'static int nvmtl_host_page_span(')
+body = method(source, 'static size_t nvmtl_host_owned_span(') + '\n' + method(source, 'static int nvmtl_host_page_span(')
 pair = method(source, 'static int nvmtl_vk_image_write_host_pair_impl(')
 owner_check = method((root / 'plugin/NVMTLObjects.m').read_text(), 'static bool nvmtl_surface_host_importable(')
 fixture = r'''
@@ -20,6 +20,7 @@ fixture = r'''
 #include <stdio.h>
 #include <stdbool.h>
 static size_t g_host_align=4096;
+static const size_t vm_page_size=4096;
 typedef struct { void *base; } Surface;
 typedef struct { Surface *_surf; } NVMTLTexture;
 static size_t nvmtl_vk_host_import_align(void) { return g_host_align; }
@@ -75,7 +76,7 @@ static int span(uintptr_t address, size_t bytes, size_t bpp, size_t row, uint32_
     int result=nvmtl_host_page_span(&base,&size,bpp,row,w,h,&offset);
     if (!result) {
         assert((uintptr_t)base+offset==address && !((uintptr_t)base%g_host_align) && !(size%g_host_align));
-        assert((uintptr_t)base+size<=address+bytes);
+        assert((uintptr_t)base+size<=((address+bytes+vm_page_size-1)&~(uintptr_t)(vm_page_size-1)));
         assert(offset+(size_t)(h-1)*row+(size_t)w*bpp<=size);
     } else { assert(base==(void *)address && size==bytes && offset==SIZE_MAX); }
     return result;
@@ -98,6 +99,13 @@ int main(void) {
     assert(!span(0x10040,8192-64,2,256,128,16));
     assert(span(0x10041,8192-65,2,256,128,16)); // offset is not a complete texel
     assert(span(0x10000,4095,4,256,64,16)); // no rounding into the next page
+    assert(!span(0x10000,5184*801,4,5184,1283,801)); // most window sizes end inside a page
+    assert(span(0x10000,5184*801-53,4,5184,1283,801));
+    assert(!span(0x10000,4096+1,1,4096,1,2));
+    g_host_align=16384;
+    assert(span(0x10000,16384+4096,4,256,64,80)); // never past the last mapped page
+    assert(!span(0x10000,16384+4096,4,256,64,64));
+    g_host_align=4096;
     assert(span(0x10000,4096,4,257,64,16));
     assert(span(0x10000,4096,4,128,64,16));
     assert(span(0x10000,4096,4,256,64,0));
@@ -113,7 +121,7 @@ int main(void) {
     nvk_image y = {1,1,1,1,1,1,120,30}, uv = {2,1,1,1,1,1,60,15};
     nvmtl_host_plane planes[2] = {{&y, (void *)0x10000, 128}, {&uv, (void *)0x11000, 128}};
     nvk_buffer cache = 7;
-    assert(nvmtl_vk_image_write_host_pair(NULL, planes, (void *)0x10000, 8191, &cache));
+    assert(nvmtl_vk_image_write_host_pair(NULL, planes, (void *)0x10000, 4096 + 14 * 128 + 119, &cache));
     assert(nvmtl_vk_image_write_host_pair(NULL, planes, (void *)0x10004, 8192, &cache));
     planes[1].plane = (void *)0x11002;
     assert(nvmtl_vk_image_write_host_pair(NULL, planes, (void *)0x10000, 8192, &cache));
