@@ -1,3 +1,16 @@
+## Fork changes after 3.4.2
+
+- A removal that fails and rolls back keeps the DLSS files, the licences and the boot-guard and fallback jobs. They were
+  deleted before the removal was final and never restored.
+- The installer closes its interrupted-install record as soon as the new kernel collection is in place. A power loss or
+  forced quit at a later prompt or download no longer makes the next install roll back the finished one.
+- A failed or cancelled install removes its preflight folder from `/var/tmp`, which held a kernel collection and copies
+  of the kexts.
+- The DLSS 310.9.16 runtimes download from the matching NVIDIA commit instead of `main`, where NVIDIA deletes a
+  version's files when it publishes the next one. The pinned SHA-256 values are unchanged.
+- The installer's last line says that `uninstall.sh` removes the driver and names the backup folder. It read as if
+  passing the backup would restore the previous driver, which `uninstall.sh` has not done since driver 1.0.6.
+
 ## Fork changes after 3.4.1 (3.4.2-nvk)
 
 - GitHub Actions can build, stage and check the complete release package, so a release no longer needs a local Mac

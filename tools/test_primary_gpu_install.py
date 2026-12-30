@@ -46,6 +46,18 @@ class PrimaryInstall(m.Install):
     def test_primary_live_failure_restores_matching_selector_cache_and_kc(self):
         self.opt_in();r=self.run_install(FAKE_LIVE_FAIL='1',EXPECT_PRIMARY='1');self.assert_restored(r)
         self.assert_creates(2)
+    def test_failed_install_removes_its_preflight_folder(self):
+        for fault in ('FAKE_PREFLIGHT_FAIL','FAKE_LIVE_FAIL'):
+            with self.subTest(fault):
+                (self.root/'creates').unlink(missing_ok=True)
+                self.assert_restored(self.run_install(**{fault:'1'}))
+                self.assertFalse(list(self.root.glob('scratch-*/repo')))
+    def test_kill_after_commit_is_not_recorded_as_an_interrupted_install(self):
+        tool=self.bin/'nvram';tool.write_text('#!/bin/bash\nkill -9 $PPID\n')
+        r=self.run_install();self.assertEqual(r.returncode,-9,r.stdout+r.stderr)
+        guard=self.root/'Library/NullMoth/install.lock'
+        self.assertTrue((guard/'owner').exists());self.assertFalse((guard/'installing').exists())
+        self.assertEqual((self.root/'Library/Extensions/NVRM.kext/Contents/MacOS/NVRM').read_bytes(),b'new-NVRM')
     def test_first_opt_in_requires_packaged_or_installed_selector(self):
         p=self.root/'Library/Extensions/NVPrimarySelector.kext'
         import shutil

@@ -156,10 +156,10 @@ class InstallerLanguageFiles(unittest.TestCase):
 
     def test_harness_renders_the_english_text_the_old_installer_printed(self):
         english = english_messages()
-        self.assertEqual(english["UNDO"], "Undo: sudo ./uninstall.sh %s")
+        self.assertEqual(english["UNDO"], "Remove the driver: sudo ./uninstall.sh (the previous files stay in %s)")
         script = prelude() + 'msg UNDO /Library/NullMoth/backup-1; echo\nmsg NO_SUCH_KEY; echo\n'
         result = subprocess.run(["/bin/bash", "-c", script], capture_output=True, text=True)
-        self.assertEqual(result.stdout.splitlines(), ["Undo: sudo ./uninstall.sh /Library/NullMoth/backup-1", "NO_SUCH_KEY"])
+        self.assertEqual(result.stdout.splitlines(), ["Remove the driver: sudo ./uninstall.sh (the previous files stay in /Library/NullMoth/backup-1)", "NO_SUCH_KEY"])
 
     def test_a_missing_key_falls_back_to_english(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -168,7 +168,7 @@ class InstallerLanguageFiles(unittest.TestCase):
                                        if not line.startswith("MSG_UNDO=")), encoding="utf-8")
             script = (prelude() + f'. "{trimmed}"\n' + 'msg UNDO x; echo\nmsg OK_BACKUP; echo\n')
             result = subprocess.run(["/bin/bash", "-c", script], capture_output=True, text=True)
-        self.assertEqual(result.stdout.splitlines(), ["Undo: sudo ./uninstall.sh x", self.messages["zh"]["OK_BACKUP"]])
+        self.assertEqual(result.stdout.splitlines(), ["Remove the driver: sudo ./uninstall.sh (the previous files stay in x)", self.messages["zh"]["OK_BACKUP"]])
 
 
 if __name__ == "__main__":

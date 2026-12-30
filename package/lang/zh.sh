@@ -221,4 +221,4 @@ MSG_UPDATE_ONE_RESTART_1='这是对已获批准的扩展的更新：重启一次
 MSG_UPDATE_ONE_RESTART_2='macOS 可能会提示这些扩展已更新；新驱动会在本次重启时加载，无需再次批准。'
 MSG_ALLOW_IN_SETTINGS='如果 macOS 提示，请在“系统设置”>“隐私与安全性”中允许这些扩展，然后再重启一次。'
 MSG_AI_AFTER_RESTART='Local AI：重启后请运行 /Library/NullMoth/ai/ai_install.sh'
-MSG_UNDO='撤销安装：sudo ./uninstall.sh %s'
+MSG_UNDO='移除驱动：sudo ./uninstall.sh（之前的文件保留在 %s）'

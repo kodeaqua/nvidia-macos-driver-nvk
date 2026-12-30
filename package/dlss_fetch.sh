@@ -20,7 +20,7 @@ PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 # ---- pins: every download is checked against these before it is opened -----------------------------------------
-GH_RAW="https://raw.githubusercontent.com/NVIDIA/DLSS/main/lib/Linux_x86_64/rel"
+GH_RAW="https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Linux_x86_64/rel"
 URL_WINE_SR="https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/rel/nvngx_dlss.dll"
 SHA_WINE_SR=d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e
 URL_DLSS="$GH_RAW/libnvidia-ngx-dlss.so.310.9.16"

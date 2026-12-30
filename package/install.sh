@@ -121,7 +121,7 @@ KARG=(--allow-missing-kdk); [ -f "$K" ] && KARG+=(--kernel "$K")
 KB=/System/Library/KernelCollections/BootKernelExtensions.kc
 KS=/System/Library/KernelCollections/SystemKernelExtensions.kc
 BK=""; LOCKDIR=/Library/NullMoth/install.lock; LOCK_HELD=0; LOCK_RELEASE_OK=1; LOCK_ID=""
-INSTALLING=0; NEWKC=""; STAGE=""
+INSTALLING=0; NEWKC=""; STAGE=""; T=""
 release_install_lock() {
   if [ "$LOCK_HELD" = 1 ] && [ "$LOCK_RELEASE_OK" = 1 ]; then
     if [ -z "$LOCK_ID" ] || [ -L "$LOCKDIR" ] || [ ! -d "$LOCKDIR" ] ||
@@ -237,7 +237,7 @@ backup_copy() {
     die "$(msg BACKUP_FAILED "$component")"
   fi
 }
-finish_install() { [ -z "$STAGE" ] || rm -rf "$STAGE"; release_install_lock; }
+finish_install() { [ -z "$STAGE" ] || rm -rf "$STAGE"; [ -z "$T" ] || rm -rf "$T"; release_install_lock; }
 trap finish_install EXIT
 trap 'die "$(msg INTERRUPTED HUP)"' HUP
 trap 'die "$(msg INTERRUPTED INT)"' INT
@@ -809,7 +809,7 @@ for external_id in $EXTERNAL_KEXT_IDS; do
   printf '%s\n' "$INS" | awk '{print $1}' | grep -Fxq "$external_id" || die "$(msg NEW_KC_DROPPED "$external_id" "$BK")"
 done
 mv -f "$NEWKC" "$KC" || die "$(msg PUBLISH_KC_FAILED "$BK")"
-INSTALLING=0
+INSTALLING=0; rm -f "$LOCKDIR/installing"
 rm -rf "$T"
 ok "$(msg OK_INSTALLED)"
 # Record the version for the app's update check. Only the app's setup wrote it, so installs from the release tar left it

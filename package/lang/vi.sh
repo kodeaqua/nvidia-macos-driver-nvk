@@ -221,4 +221,4 @@ MSG_UPDATE_ONE_RESTART_1='Đây là bản cập nhật các extension bạn đã
 MSG_UPDATE_ONE_RESTART_2='macOS có thể hiện thông báo rằng chúng đã được cập nhật; driver mới sẽ được nạp ở lần khởi động lại này mà không cần cho phép lại.'
 MSG_ALLOW_IN_SETTINGS='Nếu macOS hỏi, hãy cho phép các extension trong System Settings > Privacy & Security, rồi khởi động lại thêm một lần.'
 MSG_AI_AFTER_RESTART='Local AI: sau khi khởi động lại, hãy chạy /Library/NullMoth/ai/ai_install.sh'
-MSG_UNDO='Hoàn tác: sudo ./uninstall.sh %s'
+MSG_UNDO='Gỡ driver: sudo ./uninstall.sh (các tệp trước đó vẫn nằm trong %s)'

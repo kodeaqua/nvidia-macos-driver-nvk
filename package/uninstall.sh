@@ -239,17 +239,9 @@ REMOVING=1
 for k in $KEXTS; do rm -rf "$EXT/$k.kext" || die "cannot remove $k"; done
 [ "$AUDIO_MANAGED" != 1 ] || rm -f "$AUDIO_MARKER" || die "cannot remove audio opt-in"
 for b in NVMTLDriver.bundle NVIDIAShared.bundle nvmtl NVKZinkGLDriver.bundle nvmtl-allow.txt; do rm -rf "$GB/$b" || die "cannot remove $b"; done
-rm -rf /Library/NullMoth/kexts /Library/NullMoth/nvfw /Library/NullMoth/licenses /Library/NullMoth/dlss /Library/NullMoth/driver-version /Library/NullMoth/update-pending /Library/LaunchDaemons/com.nullmoth.osupdate.plist || die "cannot remove the cached driver or update switcher"
+rm -rf /Library/NullMoth/kexts /Library/NullMoth/nvfw /Library/NullMoth/driver-version /Library/NullMoth/update-pending /Library/LaunchDaemons/com.nullmoth.osupdate.plist || die "cannot remove the cached driver or update switcher"
 # the firmware used to live here; an install no longer writes it, so take the leftover with us
 rm -rf /Users/Shared/nvfw 2>/dev/null || true
-# the install's fallback job and the boot guard's counters (a removed driver has nothing to fall back to)
-launchctl bootout system/com.nullmoth.lastgood 2>/dev/null || true
-rm -f /Library/LaunchDaemons/com.nullmoth.lastgood.plist /Library/NullMoth/lastgood.sh || die "cannot remove the fallback job"
-launchctl bootout system/com.nullmoth.bootguard 2>/dev/null || true
-rm -f /Library/LaunchDaemons/com.nullmoth.bootguard.plist /Library/NullMoth/bootguard.sh || die "cannot remove the boot-guard job"
-nvram -d 7C436110-AB2A-4BBB-A880-FE41995C9F82:nullmoth-nv-starts 2>/dev/null || true
-nvram -d 7C436110-AB2A-4BBB-A880-FE41995C9F82:nullmoth-nv-ok 2>/dev/null || true
-nvram -d 7C436110-AB2A-4BBB-A880-FE41995C9F82:nullmoth-backlight 2>/dev/null || true
 if [ "$REMOVE_KC" = 1 ]; then
   rm -f "$KC" "$KC.nullmoth-install-new" "$KC.nullmoth-update-new" "$KC.nullmoth-remove-new" || die "cannot remove the auxiliary collection"
 elif [ "$CANDIDATE" = "$NEWKC" ]; then
@@ -267,6 +259,15 @@ if [ -f "$KC" ]; then
 fi
 REMOVING=0
 rm -rf "$RB"
+rm -rf /Library/NullMoth/licenses /Library/NullMoth/dlss || echo "NOTE: cannot remove the licences or the DLSS files." >&2
+# the install's fallback job and the boot guard's counters (a removed driver has nothing to fall back to)
+launchctl bootout system/com.nullmoth.lastgood 2>/dev/null || true
+rm -f /Library/LaunchDaemons/com.nullmoth.lastgood.plist /Library/NullMoth/lastgood.sh || echo "NOTE: cannot remove the fallback job." >&2
+launchctl bootout system/com.nullmoth.bootguard 2>/dev/null || true
+rm -f /Library/LaunchDaemons/com.nullmoth.bootguard.plist /Library/NullMoth/bootguard.sh || echo "NOTE: cannot remove the boot-guard job." >&2
+nvram -d 7C436110-AB2A-4BBB-A880-FE41995C9F82:nullmoth-nv-starts 2>/dev/null || true
+nvram -d 7C436110-AB2A-4BBB-A880-FE41995C9F82:nullmoth-nv-ok 2>/dev/null || true
+nvram -d 7C436110-AB2A-4BBB-A880-FE41995C9F82:nullmoth-backlight 2>/dev/null || true
 # State the installer and its start-up jobs write that no rollback needs: the recorded macOS major, the "previous driver
 # restored" marker, the two job logs, and the boot guard's WindowServer loop counter in NVRAM. Left behind they made a
 # removed driver look half installed. Never touched: /Library/NullMoth/backup-* (the pre-install copies the user may still

@@ -221,4 +221,4 @@ MSG_UPDATE_ONE_RESTART_1='This is an update of extensions you already allowed: o
 MSG_UPDATE_ONE_RESTART_2='updated; the new driver loads on this restart without allowing them again.'
 MSG_ALLOW_IN_SETTINGS='If macOS asks, allow the extensions in System Settings > Privacy & Security, then reboot once more.'
 MSG_AI_AFTER_RESTART='Local AI: after the restart, run /Library/NullMoth/ai/ai_install.sh'
-MSG_UNDO='Undo: sudo ./uninstall.sh %s'
+MSG_UNDO='Remove the driver: sudo ./uninstall.sh (the previous files stay in %s)'

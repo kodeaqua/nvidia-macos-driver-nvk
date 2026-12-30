@@ -134,6 +134,26 @@ class UninstallPaths(fixture.Install):
         self.external();result=self.run_remove(FAKE_REMOVE_LIVE_DROP='org.test.External')
         self.assert_restored(result);self.assertIn('published removal collection dropped',result.stdout+result.stderr)
 
+    def optional_state(self):
+        paths=[self.root/'Library'/name for name in ('NullMoth/dlss/manifest.txt','NullMoth/licenses/NOTICE','NullMoth/bootguard.sh',
+            'NullMoth/lastgood.sh','LaunchDaemons/com.nullmoth.bootguard.plist','LaunchDaemons/com.nullmoth.lastgood.plist')]
+        for path in paths:
+            path.parent.mkdir(parents=True,exist_ok=True);path.write_text('installed')
+        return paths
+
+    def test_failed_removal_keeps_dlss_licences_and_boot_jobs(self):
+        paths=self.optional_state();self.external()
+        result=self.run_remove(FAKE_REMOVE_LIVE_DROP='org.test.External')
+        self.assert_restored(result)
+        for path in paths:self.assertTrue(path.exists(),path.name)
+        calls=[json.loads(line) for line in (self.root/'calls.jsonl').read_text().splitlines()]
+        self.assertFalse([call for call in calls if call[0] in ('launchctl','nvram')])
+
+    def test_removal_clears_dlss_licences_and_boot_jobs(self):
+        paths=self.optional_state();result=self.run_remove()
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        for path in paths:self.assertFalse(path.exists(),path.name)
+
     def test_check_only_preserves_installed_driver_and_cache(self):
         self.external();result=self.run_remove(CHECK='1')
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
