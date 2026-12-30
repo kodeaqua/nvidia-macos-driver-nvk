@@ -8,7 +8,7 @@
  *   NVK_HWRT_QUERY=1 ./hwrt_probe <vulkan loader dylib> hwrt_probe.spv <case> [--dump <dir>]
  *
  * <case>: p0 / p0-miss (one ray at or outside one triangle), pair or strip-nNN (GB205 hardware hits and gaps),
- *         A (one triangle), nNN (NN triangles in a strip),
+ *         A (one triangle), nNN (NN triangles in a strip), deep-nNN (NN nested triangles, a tree up to NN levels deep),
  *         big (one triangle 100 times the others plus seven small).
  * Exit 0 only when every ray matches the CPU reference. */
 #include <dlfcn.h>
@@ -79,6 +79,15 @@ static void scene(const char *c)
    else if (!strcmp(c, "big")) {
       ntri = 8;
       for (int i = 0; i < 8; i++) { float s = i == 0 ? 100.f : 1.f, x = i * 3.f; float t[9] = { x, 0, 0, x + s, 0, 0, x, s, 0 }; memcpy(tris + 9 * i, t, sizeof t); }
+   } else if (!strncmp(c, "deep-n", 6)) {
+      char *end;
+      long count = strtol(c + 6, &end, 10);
+      if (*end || count < 1 || count > 256) {
+         fprintf(stderr, "case deep-n1..deep-n256\n");
+         exit(2);
+      }
+      ntri = (int)count;
+      for (int i = 0; i < ntri; i++) { float s = powf(1.05f, i), z = -0.001f * i; float t[9] = { -s, -s, z, 3 * s, -s, z, -s, 3 * s, z }; memcpy(tris + 9 * i, t, sizeof t); }
    } else if (c[0] == 'n') {
       char *end;
       long count = strtol(c + 1, &end, 10);
@@ -126,6 +135,7 @@ int main(int argc, char **argv)
    int pair = !strcmp(argv[3], "pair");
    int strip = !strncmp(argv[3], "strip-n", 7);
    int hardware_strip = pair || strip;
+   int deep = !strncmp(argv[3], "deep-n", 6);
    const char *hwrt = getenv("NVK_HWRT_QUERY");
    if (hardware_strip && (!hwrt || strcmp(hwrt, "1"))) {
       fprintf(stderr, "Hardware strip checks require NVK_HWRT_QUERY=1 on the RTX 5070.\n");
@@ -249,6 +259,7 @@ int main(int argc, char **argv)
       seed = seed * 1664525u + 1013904223u; float fy = (seed >> 8 & 0xffff) / 65535.f;
       float x = p0 ? (p0_miss ? 2.25f : 0.25f) : fx * (2.f * ntri + 1.f) - 0.5f;
       float y = p0 ? 0.25f : fy * 1.4f - 0.2f;
+      if (deep) { x = fx * 0.5f; y = fy * 0.5f; }
       float side = (i & 1) ? -1.f : 1.f;                         /* from above and from below: both faces */
       float ox = x + (i % 4 == 3 ? 0.3f : 0.f);
       float org[3] = { ox, y, 5.f * side }, dir[3] = { x - ox, 0.f, -5.f * side };

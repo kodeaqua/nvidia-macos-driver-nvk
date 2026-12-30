@@ -1,0 +1,17 @@
+--- a/src/nouveau/vulkan/nvk_nir_ray_tracing.c
++++ b/src/nouveau/vulkan/nvk_nir_ray_tracing.c
+@@ -457,8 +457,12 @@
+ nvk_build_push_stack(nir_builder *b, const struct nvk_ray_traversal_args *args, nir_def *node)
+ {
+    nir_def *stack_ptr = nir_load_deref(b, args->vars.stack_ptr);
+-   nir_store_deref(b, nir_build_deref_array(b, args->vars.stack, stack_ptr), node, 0x1);
+-   nir_store_deref(b, args->vars.stack_ptr, nir_iadd_imm(b, nir_load_deref(b, args->vars.stack_ptr), 1), 0x1);
++   nir_push_if(b, nir_ult_imm(b, stack_ptr, NVK_BVH_TRAVERSAL_STACK));
++   {
++      nir_store_deref(b, nir_build_deref_array(b, args->vars.stack, stack_ptr), node, 0x1);
++      nir_store_deref(b, args->vars.stack_ptr, nir_iadd_imm(b, stack_ptr, 1), 0x1);
++   }
++   nir_pop_if(b, NULL);
+ }
+ 
+ static nir_def *

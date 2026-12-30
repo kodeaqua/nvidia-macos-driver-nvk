@@ -22,5 +22,6 @@ nvk/nvk-exact-byte-to-float.patch text eol=lf whitespace=-blank-at-eol
 nvk/nvk-software-compaction.patch text eol=lf whitespace=-blank-at-eol
 nvk/nvk-acceleration-structure-barriers.patch text eol=lf whitespace=-blank-at-eol
 nvk/nvk-acceleration-structure-serialization.patch text eol=lf whitespace=-blank-at-eol
+nvk/nvk-ray-stack-limit.patch text eol=lf whitespace=-blank-at-eol
 nvk/hwrt/gb205-single.patch text eol=lf whitespace=-blank-at-eol
 nvk/hwrt/rtas-*.patch text eol=lf whitespace=-blank-at-eol

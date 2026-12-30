@@ -14,6 +14,10 @@
 - Vulkan barriers for acceleration structure access flush and invalidate the shader caches. They only waited for the GPU,
   so a scene rebuilt in the same memory could be traced from stale data. Found by reading; no wrong picture was
   reproduced. Needs a rebuilt NVK library.
+- Ray queries no longer write past their traversal stack in a tree deeper than 64 levels. A scene of 200 nested triangles
+  builds a tree 176 levels deep. The write is now skipped, so at worst a farther branch is missed. On a GTX 1660 SUPER the
+  nested scenes match the CPU reference (`hwrt_probe`, case `deep-n200`); the old library was not run on them, because the
+  write can hang the GPU. Needs a rebuilt NVK library.
 - NVK reports a failed kernel call as a failure. It took a refused call, for example while the card is asleep, for a
   success with empty results. Needs a rebuilt NVK library; the failure path is tested on the host only.
 - With GPU memory full, creating a texture view or sampler takes a released descriptor slot when the descriptor table
