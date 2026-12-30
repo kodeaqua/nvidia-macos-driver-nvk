@@ -8,6 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 text = (ROOT / 'plugin/nvmtl_vk.c').read_text()
 start = text.index('static long nvmtl_sysconf(')
 body = text[start:text.index('\n}\n', start) + 3]
+start = text.index('static gid_t nvmtl_getegid(')
+body += text[start:text.index('\n}\n', start) + 3]
 source = r'''
 #include <assert.h>
 #include <errno.h>
@@ -36,6 +38,14 @@ static kern_return_t info(mach_port_t p, host_flavor_t f, host_info_t out, mach_
 static kern_return_t release(ipc_space_t task, mach_port_t p) {
     (void)task; assert(p == 123); released++; return KERN_SUCCESS;
 }
+static gid_t effective = (gid_t)-1;
+static int privileged;
+static gid_t effective_group(void) { errno = EPERM; return effective; }
+static gid_t real_group(void) { return 20; }
+static int elevated(void) { return privileged; }
+#define getegid effective_group
+#define getgid real_group
+#define issetugid elevated
 #define sysconf query
 #define sysctlbyname memory
 #define mach_host_self test_host
@@ -56,7 +66,11 @@ int main(void) {
     assert(nvmtl_sysconf(_SC_OPEN_MAX)==-1 && errno==EPERM);
     normal=512; failure=0; assert(nvmtl_sysconf(_SC_PAGESIZE)==512 && errno==0);
     assert(allocated==released);
-    puts("PASS: Metal ICD page-size and physical-memory fallback, original errors, overflow and Mach port cleanup");
+    errno=EDOM; assert(nvmtl_getegid()==20 && errno==EDOM);
+    privileged=1; assert(nvmtl_getegid()==(gid_t)-1);
+    effective=80; assert(nvmtl_getegid()==80);
+    privileged=0; assert(nvmtl_getegid()==80);
+    puts("PASS: Metal ICD page-size and physical-memory fallback, original errors, overflow, Mach port cleanup and group check");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='nvmtl-memory-') as directory:

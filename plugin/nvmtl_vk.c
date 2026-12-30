@@ -531,6 +531,14 @@ static long nvmtl_sysconf(int name)
     errno = saved;
     return (long)pages;
 }
+static gid_t nvmtl_getegid(void)
+{
+    const int saved = errno;
+    const gid_t group = getegid();
+    if (group != (gid_t)-1 || issetugid()) return group;
+    errno = saved;
+    return getgid();
+}
 #include "nvmtl_rebind_import.h"
 
 INSTANCE_FNS(DECL) DEVICE_FNS(DECL)
@@ -1377,6 +1385,8 @@ static int nvmtl_vk_initialize(void)
             nvlog("vk: driver opened directly: %s (image %s)", NVMTL_ICD_LIB, nvmtl_image_ident((const void *)pvkGetInstanceProcAddr, vid, sizeof vid));
             { int rb = nvmtl_rebind_import((const void *)pvkGetInstanceProcAddr, "_sysconf", (void *)nvmtl_sysconf);
               if (rb <= 0) nvlog("vk: memory-size fallback missing: _sysconf not rebound in %s (%d) -- sandboxed apps may have no device", NVMTL_ICD_LIB, rb); }
+            { int rb = nvmtl_rebind_import((const void *)pvkGetInstanceProcAddr, "_getegid", (void *)nvmtl_getegid);
+              if (rb <= 0) nvlog("vk: _getegid not rebound in %s (%d) -- sandboxed browsers recompile shaders every start", NVMTL_ICD_LIB, rb); }
             if (nvmtl_vk_vendor() == 0x10de) { int rb = nvmtl_rebind_import((const void *)pvkGetInstanceProcAddr, "_open", (void *)nvmtl_icd_open);
               if (rb <= 0) nvlog("vk: owned handle fallback missing: _open not rebound in %s (%d)", NVMTL_ICD_LIB, rb); }
             pnvk_stage_import = (void (*)(const nvmtl_vram_rec *))dlsym(g_lib, "nvmtl_nvk_stage_import");
