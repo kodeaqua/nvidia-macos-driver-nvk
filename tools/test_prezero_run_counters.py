@@ -32,12 +32,15 @@ typedef long long SInt64;
 typedef unsigned long long NvU64;
 static void absolutetime_to_nanoseconds(uint64_t abs, uint64_t *ns) { *ns = abs * 10; }
 static SInt64 OSAddAtomic64(SInt64 v, volatile SInt64 *p) { return __atomic_fetch_add(p, v, __ATOMIC_RELAXED); }
-""" + counters + update + run + finish + r"""
+""" + body("static inline unsigned prezeroBurstLimit(") + counters + update + run + finish + r"""
 static void show(const char *name) {
     std::printf("%s %lld,%lld,%lld,%lld,%lld,%lld\n", name, gPrezeroRuns, gPrezeroZeroedBytes, gPrezeroZeroUs,
                 gPrezeroRunMaxBlocks, gPrezeroRunMaxBytes, gPrezeroRunMaxUs);
 }
 int main() {
+    if (prezeroBurstLimit(64, 4) != 4 || prezeroBurstLimit(32, 1) != 1 ||
+        prezeroBurstLimit(64, 0) != 64 || prezeroBurstLimit(32, -1) != 32 ||
+        prezeroBurstLimit(32, 64) != 32) return 1;
     prezeroRunFinish({100, 0, 0, 0}, 900100);
     show("idle");
     prezeroRunFinish({1000, 20000, 4096, 2}, 31000);
@@ -58,6 +61,9 @@ check("a run adds its bytes and zeroing time and sets the maxima", out["first"] 
 check("totals accumulate while each maximum is kept separately", out["second"] == "2,12288,300,2,8192,300")
 
 worker = body("void NVRMNVDAFramebuffer::prezeroFire(")
+check("the burst bounds both loops without reducing pool capacity",
+      "step < burst" in worker and "evictAttempts >= burst" in worker
+      and "me->fPrezeroCount < maxSlots" in worker)
 begin = worker.index("const uint64_t zeroBegin = mach_absolute_time();")
 zero = worker.index("nvu_zero_wide(kva, (size_t)allocSize);")
 back = worker.index("const NvU64 back = q[0];")

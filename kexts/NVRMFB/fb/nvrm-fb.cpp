@@ -5494,6 +5494,14 @@ SYSCTL_QUAD(_debug, OID_AUTO, nvrmfb_flip_us_sum, CTLFLAG_RD | CTLFLAG_LOCKED, (
 SYSCTL_QUAD(_debug, OID_AUTO, nvrmfb_flip_n, CTLFLAG_RD | CTLFLAG_LOCKED, (SInt64 *)&gFlipN, "pure flips timed");
 SYSCTL_QUAD(_debug, OID_AUTO, nvrmfb_flip_us_max, CTLFLAG_RD | CTLFLAG_LOCKED, (SInt64 *)&gFlipUsMax, "the slowest pure flip, us");
 static int gVramPrezero = 1;
+static int gPrezeroBurst = 0;
+
+static inline unsigned prezeroBurstLimit(unsigned slots, int limit)
+{
+    return limit > 0 && (unsigned)limit < slots ? (unsigned)limit : slots;
+}
+
+SYSCTL_INT(_debug, OID_AUTO, nvrmfb_vram_prezero_burst, CTLFLAG_RW | CTLFLAG_LOCKED, &gPrezeroBurst, 0, "Maximum blocks and eviction attempts per refill (0 uses slot count)");
 static SInt64 gCntPrezeroHits, gCntPrezeroMisses, gCntPrezeroRefills, gCntPrezeroDrained, gCntPrezeroEvicted;
 static SInt64 gCntPrezeroBlocked, gCntPrezeroBlockedZeroCold;
 static SInt64 gLastPrezeroBlockedColdSlots, gLastPrezeroBlockedColdBytes;
@@ -5530,6 +5538,7 @@ static void nvrmfbInstallSysctl(void)
     sysctl_register_oid(&sysctl__debug_nvrmfb_vram_mapped_bytes); sysctl_register_oid(&sysctl__debug_nvrmfb_vram_budget_bytes);
     sysctl_register_oid(&sysctl__debug_nvrmfb_vram_display_bytes); sysctl_register_oid(&sysctl__debug_nvrmfb_vram_display_aware);
     sysctl_register_oid(&sysctl__debug_nvrmfb_vram_prezero);
+    sysctl_register_oid(&sysctl__debug_nvrmfb_vram_prezero_burst);
     sysctl_register_oid(&sysctl__debug_nvrmfb_vram_prezero_hits); sysctl_register_oid(&sysctl__debug_nvrmfb_vram_prezero_misses);
     sysctl_register_oid(&sysctl__debug_nvrmfb_vram_prezero_refills); sysctl_register_oid(&sysctl__debug_nvrmfb_vram_prezero_drained);
     sysctl_register_oid(&sysctl__debug_nvrmfb_vram_prezero_evicted);
@@ -5820,10 +5829,11 @@ void NVRMNVDAFramebuffer::prezeroFire(thread_call_param_t p0, thread_call_param_
     const unsigned maxSlots = me->prezeroMaxSlots();
     const NvU64 maxBytes = me->prezeroMaxBytes();
     NVPrezeroRun run = {mach_absolute_time(), 0, 0, 0};
+    const unsigned burst = prezeroBurstLimit(maxSlots, gPrezeroBurst);
     unsigned evictAttempts = 0;
     bool havePlan = true;
     bool blockedRecorded = needEvict;
-    for (unsigned step = 0; step < maxSlots; step++) {
+    for (unsigned step = 0; step < burst; step++) {
         for (;;) {
             if (!havePlan) {
                 needEvict = false;
@@ -5834,7 +5844,7 @@ void NVRMNVDAFramebuffer::prezeroFire(thread_call_param_t p0, thread_call_param_
             }
             havePlan = false;
             if (!needEvict) break;
-            if (evictAttempts >= maxSlots) {
+            if (evictAttempts >= burst) {
                 IOLockLock(me->fPrezeroLock);
                 want = me->prezeroPickNextLocked(nullptr, false);
                 IOLockUnlock(me->fPrezeroLock);
@@ -5998,6 +6008,7 @@ bool NVRMNVDAFramebuffer::vramGrant(struct NVRMVramRequest *r)
                     OSAddAtomic64(-1, &gPrezeroPoolSlots);
                     OSAddAtomic64(-(SInt64)hit.size, &gPrezeroPoolBytes);
                     gotHit = true;
+                    if (fPrezeroWorking) break;
                     if (i < fPrezeroCount && fPrezeroSlots[i].size == want) sameAfter++;
                 } else if (fPrezeroSlots[i].size == want) {
                     sameAfter++;
