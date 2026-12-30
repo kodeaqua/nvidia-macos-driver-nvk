@@ -13,6 +13,11 @@
   failed to create a pipeline and now work.
 - A texture bound before the app creates its first pipeline is no longer replaced by an empty one in that first draw or
   dispatch.
+- Large shaders translate faster the first time an app uses them. The pass that inlines helper functions rescanned the
+  whole shader for every value. Four examples: 10.6 s to 1.9 s, 47 s to 3 s, 292 s to 9 s, and a 38 MB shader from over
+  24 minutes to 4 min 20 s. Of 12,860 cached shaders, 12 translate differently, all through the next fix.
+- A helper function inlined into a loop, or into a shader's unlabelled first block, keeps the values that merge there.
+  The merge still named the replaced call or the block that was split.
 - `Verify.command` says when the NVWebKitFixup helper is not active, which leaves Safari without WebGL and WebGPU
   content, and names the setup guide.
 - The log no longer reports a codec failure (`-12908`) when the add-on has no encoder for the card and the driver keeps

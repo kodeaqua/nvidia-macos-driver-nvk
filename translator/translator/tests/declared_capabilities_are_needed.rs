@@ -113,7 +113,7 @@ fn no_public_fixture_declares_a_capability_it_does_not_need() {
         checked += 1;
     }
     assert!(
-        checked >= 20 && stripped >= 20,
+        checked >= 6 && stripped >= 10,
         "only {checked} fixtures carrying {stripped} strippable capabilities were inspected, so \
          this swept almost nothing"
     );

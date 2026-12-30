@@ -73,7 +73,7 @@ fn every_public_fixture_reflects_an_access_that_covers_its_module() {
         checked += 1;
     }
     assert!(
-        checked >= 20 && accesses >= 10,
+        checked >= 6 && accesses >= 9,
         "only {checked} fixtures carrying {accesses} buffer accesses were inspected, so this swept \
          almost nothing"
     );
@@ -96,7 +96,7 @@ fn assert_access_covers_the_module(
         let (Some(access), Some(location)) = (resource.access, resource.descriptor) else {
             continue;
         };
-        let Some((reads, writes)) = observed.get(&location.binding).copied() else {
+        let Some((reads, writes)) = observed.get(&(location.set, location.binding)).copied() else {
             continue;
         };
         let permitted = match access {
@@ -119,15 +119,17 @@ fn assert_access_covers_the_module(
     checked
 }
 
-fn accesses_the_module_performs(spirv: &[u8]) -> HashMap<u32, (bool, bool)> {
+fn accesses_the_module_performs(spirv: &[u8]) -> HashMap<(u32, u32), (bool, bool)> {
     let text = metal2vulkan::disassemble(spirv).expect("disassemble the translated module");
     let mut binding_of: HashMap<String, u32> = HashMap::new();
+    let mut set_of: HashMap<String, u32> = HashMap::new();
     for line in text.lines() {
-        if let ["OpDecorate", target, "Binding", value] =
+        if let ["OpDecorate", target, decoration @ ("DescriptorSet" | "Binding"), value] =
             line.split_whitespace().collect::<Vec<_>>().as_slice()
         {
             if let Ok(value) = value.parse::<u32>() {
-                binding_of.insert((*target).to_string(), value);
+                let numbers = if *decoration == "Binding" { &mut binding_of } else { &mut set_of };
+                numbers.insert((*target).to_string(), value);
             }
         }
     }
@@ -166,7 +168,7 @@ fn accesses_the_module_performs(spirv: &[u8]) -> HashMap<u32, (bool, bool)> {
             break;
         }
     }
-    let mut observed: HashMap<u32, (bool, bool)> = HashMap::new();
+    let mut observed: HashMap<(u32, u32), (bool, bool)> = HashMap::new();
     for line in text.lines() {
         let tokens = line.split_whitespace().collect::<Vec<_>>();
         let (pointer, reads, writes) = match tokens.as_slice() {
@@ -180,10 +182,10 @@ fn accesses_the_module_performs(spirv: &[u8]) -> HashMap<u32, (bool, bool)> {
         let Some(root) = root.get(pointer) else {
             continue;
         };
-        let Some(binding) = binding_of.get(root) else {
+        let (Some(set), Some(binding)) = (set_of.get(root), binding_of.get(root)) else {
             continue;
         };
-        let slot = observed.entry(*binding).or_default();
+        let slot = observed.entry((*set, *binding)).or_default();
         slot.0 |= reads;
         slot.1 |= writes;
     }

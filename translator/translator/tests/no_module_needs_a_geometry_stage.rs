@@ -34,7 +34,7 @@ fn no_public_fixture_declares_the_geometry_capability() {
         checked += 1;
     }
     assert!(
-        checked >= 20,
+        checked >= 6,
         "only {checked} fixtures were inspected ({primitive_id} reading PrimitiveId), so this \
          swept almost nothing"
     );

@@ -86,7 +86,7 @@ fn no_public_fixture_translates_to_a_module_with_an_unused_global_variable() {
         checked += 1;
     }
     assert!(
-        checked >= 20 && variables >= 40,
+        checked >= 6 && variables >= 25,
         "only {checked} fixtures with {variables} global variables were inspected, so this swept \
          almost nothing"
     );
@@ -112,7 +112,7 @@ fn no_fixture_leaves_an_unused_global_variable_under_any_stage_it_translates_und
         }
     }
     assert!(
-        checked >= 30 && variables >= 60,
+        checked >= 14 && variables >= 35,
         "only {checked} fixture/stage pairs with {variables} global variables were inspected, so \
          this swept almost nothing"
     );

@@ -282,19 +282,14 @@ fn a_flat_c_array_member_is_indexed_rather_than_collapsed_to_element_zero() {
     let asm = disassemble(&spv).expect("disassemble");
     let module = Disassembly::parse(&asm);
 
-    let (array_ty, image_ty) = module
+    let array_ty = module
         .results()
         .find_map(|(id, op, args)| {
-            let [element, length] = args else { return None };
-            (op == "OpTypeArray" && module.constant_value(length) == Some(32))
-                .then_some((id, *element))
+            let [element] = args else { return None };
+            (op == "OpTypeRuntimeArray" && module.opcode(*element) == Some("OpTypeImage"))
+                .then_some(id)
         })
-        .unwrap_or_else(|| panic!("a 32-element descriptor array is declared:\n{asm}"));
-    assert_eq!(
-        module.opcode(image_ty),
-        Some("OpTypeImage"),
-        "the array's element is the image type:\n{asm}"
-    );
+        .unwrap_or_else(|| panic!("the texture heap is declared:\n{asm}"));
     let array_ptr = module
         .results()
         .find_map(|(id, op, args)| {
