@@ -5829,7 +5829,7 @@ void NVRMNVDAFramebuffer::prezeroFire(thread_call_param_t p0, thread_call_param_
     const unsigned maxSlots = me->prezeroMaxSlots();
     const NvU64 maxBytes = me->prezeroMaxBytes();
     NVPrezeroRun run = {mach_absolute_time(), 0, 0, 0};
-    const unsigned burst = prezeroBurstLimit(maxSlots, gPrezeroBurst);
+    const unsigned burst = prezeroBurstLimit(maxSlots, __atomic_load_n(&gPrezeroBurst, __ATOMIC_RELAXED));
     unsigned evictAttempts = 0;
     bool havePlan = true;
     bool blockedRecorded = needEvict;
@@ -5980,7 +5980,6 @@ bool NVRMNVDAFramebuffer::vramGrant(struct NVRMVramRequest *r)
         prezeroDrainUnderGate();
     } else if (fBarLen >= kPrezeroMinBar1 && want <= prezeroMaxBlock() && fPrezeroLock) {
         const unsigned maxBuckets = prezeroMaxBuckets();
-        const unsigned perBucket = prezeroPerBucket();
         const unsigned maxSlots = prezeroMaxSlots();
         const NvU64 maxBytes = prezeroMaxBytes();
         NVPrezeroSlot hit = {};
@@ -5999,22 +5998,17 @@ bool NVRMNVDAFramebuffer::vramGrant(struct NVRMVramRequest *r)
             fPrezeroBuckets[useIdx].size = want;
             fPrezeroBuckets[useIdx].stamp = tick;
 
-            unsigned sameAfter = 0;
             for (unsigned i = 0; i < fPrezeroCount; i++) {
-                if (!gotHit && fPrezeroSlots[i].size == want) {
-                    hit = fPrezeroSlots[i];
-                    fPrezeroSlots[i] = fPrezeroSlots[--fPrezeroCount];
-                    fPrezeroBytes -= hit.size;
-                    OSAddAtomic64(-1, &gPrezeroPoolSlots);
-                    OSAddAtomic64(-(SInt64)hit.size, &gPrezeroPoolBytes);
-                    gotHit = true;
-                    if (fPrezeroWorking) break;
-                    if (i < fPrezeroCount && fPrezeroSlots[i].size == want) sameAfter++;
-                } else if (fPrezeroSlots[i].size == want) {
-                    sameAfter++;
-                }
+                if (fPrezeroSlots[i].size != want) continue;
+                hit = fPrezeroSlots[i];
+                fPrezeroSlots[i] = fPrezeroSlots[--fPrezeroCount];
+                fPrezeroBytes -= hit.size;
+                OSAddAtomic64(-1, &gPrezeroPoolSlots);
+                OSAddAtomic64(-(SInt64)hit.size, &gPrezeroPoolBytes);
+                gotHit = true;
+                break;
             }
-            if (!fPrezeroWorking && sameAfter < perBucket) {
+            if (!fPrezeroWorking) {
                 if (fPrezeroCount < maxSlots && fPrezeroBytes + want <= maxBytes) {
                     needRefill = true;
                 } else {

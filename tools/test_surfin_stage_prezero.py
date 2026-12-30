@@ -58,8 +58,10 @@ arm('stop() drains the pool and tears down the prezero call',
 arm('the prezero worker uses the driver callback allocator', 'fPrezeroCall = nvrmfbCall(prezeroFire, this);' in fb)
 
 grant = body(fb, 'bool NVRMNVDAFramebuffer::vramGrant(')
-arm('a hit skips the remaining slot count while the refill worker is active',
-    'if (fPrezeroWorking) break;' in grant and 'if (!fPrezeroWorking && sameAfter < perBucket)' in grant)
+arm('a grant stops at the first hit and leaves the per-size cap to the single refill worker',
+    'gotHit = true;\n                break;' in grant and 'if (!fPrezeroWorking) {' in grant
+    and fb.count('fPrezeroCount++]') == 1
+    and 'if (have >= perBucket) continue;' in body(fb, 'NvU64 NVRMNVDAFramebuffer::prezeroPickNextLocked('))
 hit = grant[grant.index('if (gotHit) {'):grant.index('OSAddAtomic64(1, &gCntPrezeroMisses);')]
 arm('a pre-zeroed grant records an allocation cookie and advances the flip epoch',
     'gAllocations.insert(hit.mem, hit.size)' in hit and 'advanceFlipEpoch();' in hit
