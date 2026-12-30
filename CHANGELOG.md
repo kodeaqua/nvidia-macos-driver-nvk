@@ -1,5 +1,11 @@
 ## Fork changes after 3.4.2
 
+- Circles, rounded corners and other small shapes that Core Animation draws on a canvas take about a quarter of the GPU time.
+  These shaders read the picture they draw into, so the plugin made the GPU wait between every two triangles, up to 18 times
+  for one dot. It now reads the triangle positions and waits only where triangles overlap. On a GTX 1660 SUPER, 1,700 dots
+  and 850 lines took 54 ms and take 13 ms (medians 52 and 13), and eight test scenes match the old output in every pixel
+  (`tools/test_core_animation_canvas_gpu.m`). Safari pages that redraw a large 2D canvas dropped to 55 fps for this reason;
+  with the waits off, the same page ran at 75 fps. The new plugin itself has not run inside Safari yet.
 - Shaders that convert an 8-bit or 16-bit unsigned integer to float and then add a constant get the right result.
   `float(x) + 0.1` returned `x` and `0.3 - float(x)` returned `-x`: an NVK optimization writes the conversion as an
   addition, and a later one merged the two constants and rounded the small one away. Metal, Vulkan and OpenGL shaders were

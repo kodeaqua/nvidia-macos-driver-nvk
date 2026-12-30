@@ -9431,6 +9431,13 @@ int nvmtl_vk_cmd_draw_indexed(nvk_cmdbuf *c, nvk_buffer *idx, size_t offset, uin
     if (c->nobind) return 0;
     const uint32_t n = instances ? instances : 1;
     if (nvmtl_fetch_split(c, count, n)) {
+        uint16_t run[NVMTL_FETCH_DISJOINT_MAX];
+        const uint32_t runs = n == 1 ? nvmtl_fetch_runs(&c->fetch_geometry, is32, count / 3, baseVertex, run) : 0;
+        for (uint32_t r = 0, i = 0; r < runs; i += 3u * run[r++]) {
+            if (r) nvmtl_fetch_barrier(c);
+            NVMTL_SEMU_DRAW(c, pvkCmdDrawIndexed(c->cb, 3u * run[r], 1, i, baseVertex, baseInstance));
+        }
+        if (runs) return 1;
         for (uint32_t k = 0; k < n; k++) for (uint32_t i = 0; i + 3 <= count; i += 3) {
             if (k || i) nvmtl_fetch_barrier(c);
             NVMTL_SEMU_DRAW(c, pvkCmdDrawIndexed(c->cb, 3, 1, i, baseVertex, baseInstance + k));

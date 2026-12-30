@@ -5647,6 +5647,20 @@ static nvk_cmdbuf *nvmtl_hz_blit_open(NVMTLCommandBuffer *cb, id src, id dst) {
     return c;
 }
 #define NVMTL_HZ_BLIT(src, dst) __attribute__((cleanup(nvmtl_hz_blit_close))) nvk_cmdbuf *hzblit_ = nvmtl_hz_blit_open(_cb, (id)(src), (id)(dst)); (void)hzblit_
+static const uint8_t *nvmtl_cpu_bytes(NVMTLBuffer *b, NSUInteger offset, size_t *bytes) {
+    const uint8_t *base = !b || b->_swc ? NULL : b->_shadow.map ?: b->_hostPtr ?: b->_b.map;
+    if (!base || offset >= b->_b.size) return NULL;
+    *bytes = b->_b.size - offset;
+    return base + offset;
+}
+static nvmtl_fetch_geometry nvmtl_ca_geometry(NVMTLRenderCommandEncoder *e, NVMTLBuffer *indices, NSUInteger offset) {
+    nvmtl_fetch_geometry g = {0};
+    if (!e->_ps || !e->_ps->_coreAnimation || !e->_cb->_c.fetch_draw) return g;
+    g.vertices = nvmtl_cpu_bytes(e->_vbufAt[1], e->_vbufOff[1], &g.vertex_bytes);
+    g.matrix = nvmtl_cpu_bytes(e->_vbufAt[2], e->_vbufOff[2], &g.matrix_bytes);
+    g.indices = nvmtl_cpu_bytes(indices, offset, &g.index_bytes);
+    return g;
+}
 @implementation NVMTLRenderCommandEncoder
 // NVMTL_HAZARD: end the pass, take a full barrier and begin it again with every attachment loaded (as a pipeline with
 // fewer attachments does). forceFull: this encoder keeps render passes from here on.
@@ -7185,6 +7199,7 @@ static NVMTLBuffer *nvmtl_icb_scratch(uint32_t slots) {
     if (nvmtl_vk_cmd_set_topology(&_cb->_c, (unsigned)type)) return;
     if ([self nvmtlVertexInputs]) return;
     nvtrace("  indexed count %lu u32 %d off %lu instances %lu baseVertex %ld", (unsigned long)count, it == MTLIndexTypeUInt32, (unsigned long)off, (unsigned long)instances, (long)baseVertex);
+    _cb->_c.fetch_geometry = nvmtl_ca_geometry(self, b, off);
     if (nvmtl_vk_cmd_draw_indexed(&_cb->_c, &b->_b, off, (uint32_t)count, it == MTLIndexTypeUInt32,
                                  (uint32_t)instances, (int32_t)baseVertex, (uint32_t)baseInstance) && nvmtl_frame_trace_enabled())
         nvmtl_frame_trace_render_draw(self, "indexed");
