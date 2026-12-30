@@ -5207,7 +5207,8 @@ void nvmtl_vk_note_host_copy_binding(nvk_cmdbuf *c, const void *handle, uint32_t
 int nvmtl_vk_bind_buffer(nvk_cmdbuf *c, uint32_t set, uint32_t index, nvk_buffer *b, size_t offset)
 {
     if (index >= NVMTL_NBUF) { nvlog("bind buffer: index %u is outside [0,%d)", index, NVMTL_NBUF); return -1; }
-    if (!b || !b->buf || offset >= b->size) { nvlog("bind buffer: offset %zu outside length %zu", offset, b ? b->size : 0); return -1; }
+    if (!b) return c->table ? nvmtl_bind_slot(c, set, index, NVMTL_SLOT_NONE, NULL, 0) : 0;
+    if (!b->buf || offset >= b->size) { nvlog("bind buffer: offset %zu outside length %zu", offset, b->size); return -1; }
     // A rebind of the slot's buffer (the setBytes ring at a new offset, GL's per-draw rebinds) keeps its device address:
     // the buffer is retained by this recording, so its handle names the same memory until the table is freed.
     uint64_t known = 0;
@@ -12779,9 +12780,9 @@ int nvmtl_vk_bind_texture_view(nvk_cmdbuf *c, uint32_t set, uint32_t index, void
 {
     if (index >= NVMTL_NTEX) { nvlog("bind texture view: index %u is outside [0,%d)", index, NVMTL_NTEX); return -1; }
     const nvmtl_slot *was = (c->table && set < 2) ? &((nvmtl_bindtable *)c->table)->s[set][NVMTL_NBUF + index] : NULL;
-    const int same = was && was->kind == NVMTL_SLOT_TEX && was->h == view;
+    if (was && was->kind == NVMTL_SLOT_TEX && was->h == view) return 0;
     int r = nvmtl_bind_slot(c, set, NVMTL_NBUF + index, NVMTL_SLOT_TEX, view, 0);
-    if (!r && !same && c->table && set < 2) { extern uint32_t nvmtl_bl_slot(void *); ((nvmtl_bindtable *)c->table)->s[set][NVMTL_NBUF + index].size = view ? nvmtl_bl_slot(view) : 0; }
+    if (!r && c->table && set < 2) { extern uint32_t nvmtl_bl_slot(void *); ((nvmtl_bindtable *)c->table)->s[set][NVMTL_NBUF + index].size = view ? nvmtl_bl_slot(view) : 0; }
     return r;
 }
 int nvmtl_vk_bind_storage_view(nvk_cmdbuf *c, uint32_t set, uint32_t index, void *view)

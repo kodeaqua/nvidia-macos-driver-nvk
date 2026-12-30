@@ -6573,7 +6573,14 @@ static MTLPixelFormat nvmtl_swizzle_twin_mtl(MTLPixelFormat f) { return (MTLPixe
 }
 - (void)setVertexBuffer:(id<MTLBuffer>)b offset:(NSUInteger)off atIndex:(NSUInteger)i {
     __unsafe_unretained NVMTLBuffer *nb = (NVMTLBuffer *)b;
-    if (!nb) { nvlog("setVertexBuffer: nil at index %lu", (unsigned long)i); return; }
+    if (!nb) {
+        if (i < NVMTL_NBUFAT) {
+            _vbufAt[i] = nil;
+            _vbufOff[i] = 0;
+            nvmtl_vk_bind_buffer(&_cb->_c, NVMTL_SET_VERTEX, (uint32_t)i, NULL, 0);
+        }
+        return;
+    }
     nvmtl_enc_retain(self, nb);
     if (i < NVMTL_NBUFAT) { if (_vbufAt[i] != nb) _vbufAt[i] = nb; _vbufOff[i] = off; }
     nvtrace_floats("VB", (unsigned long)i, (unsigned long)off, nb->_b.map, 24);
@@ -6587,7 +6594,14 @@ static MTLPixelFormat nvmtl_swizzle_twin_mtl(MTLPixelFormat f) { return (MTLPixe
     if (a && [(id)a isKindOfClass:[NVMTLAccelerationStructure class]] && a->_uid.buf && _cb) nvmtl_vk_bind_buffer(&_cb->_c, NVMTL_SET_FRAGMENT, 31, &a->_uid, 0); }
 - (void)setFragmentBuffer:(id<MTLBuffer>)b offset:(NSUInteger)off atIndex:(NSUInteger)i {
     __unsafe_unretained NVMTLBuffer *nb = (NVMTLBuffer *)b;
-    if (!nb) { nvlog("setFragmentBuffer: nil at index %lu", (unsigned long)i); return; }
+    if (!nb) {
+        if (i < NVMTL_NBUFAT) {
+            _fbufAt[i] = nil;
+            _fbufOff[i] = 0;
+            nvmtl_vk_bind_buffer(&_cb->_c, NVMTL_SET_FRAGMENT, (uint32_t)i, NULL, 0);
+        }
+        return;
+    }
     nvmtl_enc_retain(self, nb);
     if (i < NVMTL_NBUFAT) { if (_fbufAt[i] != nb) _fbufAt[i] = nb; _fbufOff[i] = off; }
     nvtrace_floats("FB", (unsigned long)i, (unsigned long)off, nb->_b.map, 16);
@@ -6641,10 +6655,15 @@ static void nvmtl_center_jbr_full_tiles(uint8_t *dst, size_t len) {
 }
 - (void)setVertexBytes:(const void *)b length:(NSUInteger)l atIndex:(NSUInteger)i { [self nvmtlBindBytes:b length:l atIndex:i set:NVMTL_SET_VERTEX]; }
 - (void)setFragmentBytes:(const void *)b length:(NSUInteger)l atIndex:(NSUInteger)i { [self nvmtlBindBytes:b length:l atIndex:i set:NVMTL_SET_FRAGMENT]; }
+static void nvmtl_clear_texture_slot(nvk_cmdbuf *c, uint32_t set, NSUInteger i) {
+    if (!c->table || i >= NVMTL_STAGE_TEXTURE_SLOTS) return;
+    nvmtl_vk_bind_texture_view(c, set, (uint32_t)i, NULL);
+    nvmtl_vk_bind_storage_view(c, set, (uint32_t)i, NULL);
+}
 - (void)setVertexTexture:(id<MTLTexture>)t atIndex:(NSUInteger)i {
     __unsafe_unretained NVMTLTexture *nt = (NVMTLTexture *)t;
     if (nvmtl_frame_trace_on() && i < NVMTL_NBUFAT) _frameVertexTextures[i] = nil;
-    if (!nt) { nvlog("setVertexTexture: nil at index %lu", (unsigned long)i); return; }
+    if (!nt) { nvmtl_clear_texture_slot(&_cb->_c, NVMTL_SET_VERTEX, i); return; }
     if (nt->_stex) nvmtl_mips_written(nt);
     nvmtl_enc_retain(self, nt);
     __unsafe_unretained NVMTLTexture *rt = nt->_parent ? nt->_parent : nt;
@@ -6695,7 +6714,7 @@ static void nvmtl_center_jbr_full_tiles(uint8_t *dst, size_t len) {
 - (void)setFragmentTexture:(id<MTLTexture>)t atIndex:(NSUInteger)i {
     __unsafe_unretained NVMTLTexture *nt = (NVMTLTexture *)t;
     if (nvmtl_frame_trace_on() && i < NVMTL_NBUFAT) _frameFragmentTextures[i] = nil;
-    if (!nt) { nvlog("setFragmentTexture: nil at index %lu", (unsigned long)i); return; }
+    if (!nt) { nvmtl_clear_texture_slot(&_cb->_c, NVMTL_SET_FRAGMENT, i); return; }
     if (nt->_stex) nvmtl_mips_written(nt);
     nvmtl_enc_retain(self, nt);
     __unsafe_unretained NVMTLTexture *rt = nt->_parent ? nt->_parent : nt;
@@ -7207,7 +7226,7 @@ static NVMTLBuffer *nvmtl_icb_scratch(uint32_t slots) {
     [self setVertexBufferOffset:off atIndex:i]; [self nvmtlVertexStride:st atIndex:i]; }
 - (void)setVertexBuffers:(const id<MTLBuffer> __unsafe_unretained [])bufs offsets:(const NSUInteger *)offs
         attributeStrides:(const NSUInteger *)sts withRange:(NSRange)r {
-    for (NSUInteger k = 0; k < r.length; k++) if (bufs[k])
+    for (NSUInteger k = 0; k < r.length; k++)
         [self setVertexBuffer:bufs[k] offset:offs ? offs[k] : 0 attributeStride:sts ? sts[k] : MTLAttributeStrideStatic atIndex:r.location + k]; }
 - (void)setVertexBytes:(const void *)b length:(NSUInteger)l attributeStride:(NSUInteger)st atIndex:(NSUInteger)i {
     [self setVertexBytes:b length:l atIndex:i]; [self nvmtlVertexStride:st atIndex:i]; }
@@ -7218,24 +7237,16 @@ static NVMTLBuffer *nvmtl_icb_scratch(uint32_t slots) {
         nvlog("setFragmentBufferOffset: nothing bound at fragment index %lu", (unsigned long)i);
 }
 - (void)setVertexBuffers:(const id<MTLBuffer> __unsafe_unretained [])bufs offsets:(const NSUInteger *)offs withRange:(NSRange)r {
-    for (NSUInteger k = 0; k < r.length; k++) if (bufs[k]) [self setVertexBuffer:bufs[k] offset:offs ? offs[k] : 0 atIndex:r.location + k];
+    for (NSUInteger k = 0; k < r.length; k++) [self setVertexBuffer:bufs[k] offset:offs ? offs[k] : 0 atIndex:r.location + k];
 }
 - (void)setFragmentBuffers:(const id<MTLBuffer> __unsafe_unretained [])bufs offsets:(const NSUInteger *)offs withRange:(NSRange)r {
-    for (NSUInteger k = 0; k < r.length; k++) if (bufs[k]) [self setFragmentBuffer:bufs[k] offset:offs ? offs[k] : 0 atIndex:r.location + k];
+    for (NSUInteger k = 0; k < r.length; k++) [self setFragmentBuffer:bufs[k] offset:offs ? offs[k] : 0 atIndex:r.location + k];
 }
 - (void)setVertexTextures:(const id<MTLTexture> __unsafe_unretained [])t withRange:(NSRange)r {
-    for (NSUInteger k = 0; k < r.length; k++) {
-        const NSUInteger i = r.location + k;
-        if (t[k]) [self setVertexTexture:t[k] atIndex:i];
-        else if (nvmtl_frame_trace_on() && i < NVMTL_NBUFAT) _frameVertexTextures[i] = nil;
-    }
+    for (NSUInteger k = 0; k < r.length; k++) [self setVertexTexture:t[k] atIndex:r.location + k];
 }
 - (void)setFragmentTextures:(const id<MTLTexture> __unsafe_unretained [])t withRange:(NSRange)r {
-    for (NSUInteger k = 0; k < r.length; k++) {
-        const NSUInteger i = r.location + k;
-        if (t[k]) [self setFragmentTexture:t[k] atIndex:i];
-        else if (nvmtl_frame_trace_on() && i < NVMTL_NBUFAT) _frameFragmentTextures[i] = nil;
-    }
+    for (NSUInteger k = 0; k < r.length; k++) [self setFragmentTexture:t[k] atIndex:r.location + k];
 }
 - (void)setVertexSamplerStates:(const id<MTLSamplerState> __unsafe_unretained [])ss withRange:(NSRange)r {
     for (NSUInteger k = 0; k < r.length; k++) [self setVertexSamplerState:ss[k] atIndex:r.location + k];
@@ -9103,7 +9114,7 @@ static void nvmtl_zprobe_drain(void) {
         if (!_sassTextures) _sassTextures = [NSMutableDictionary new];
         if (nt) _sassTextures[@(i)] = nt; else [_sassTextures removeObjectForKey:@(i)];
     }
-    if (!nt) { nvlog("compute setTexture: nil at %lu", (unsigned long)i); return; }
+    if (!nt) { nvmtl_clear_texture_slot(&_cb->_c, NVMTL_SET_VERTEX, i); return; }
     nvmtl_mip_written(nt, 0);
     nvmtl_zprobe_record(nt, _ps && _ps->_function ? _ps->_function->_fname.UTF8String : NULL, (unsigned)i, nt->_stex ? 1u : 0u);
     nvmtl_retain_resource(_cb, nt);
@@ -9405,14 +9416,10 @@ static void nvmtl_compute_dispatch_diagnostics(NVMTLCommandBuffer *cb, NVMTLFunc
     [self setSamplerState:ss atIndex:i];
 }
 - (void)setBuffers:(const id<MTLBuffer> __unsafe_unretained [])b offsets:(const NSUInteger *)offs withRange:(NSRange)r {
-    for (NSUInteger k = 0; k < r.length; k++) if (b[k]) [self setBuffer:b[k] offset:offs ? offs[k] : 0 atIndex:r.location + k];
+    for (NSUInteger k = 0; k < r.length; k++) [self setBuffer:b[k] offset:offs ? offs[k] : 0 atIndex:r.location + k];
 }
 - (void)setTextures:(const id<MTLTexture> __unsafe_unretained [])t withRange:(NSRange)r {
-    for (NSUInteger k = 0; k < r.length; k++) {
-        const NSUInteger i = r.location + k;
-        if (t[k]) [self setTexture:t[k] atIndex:i];
-        else if (nvmtl_frame_trace_on() && i < NVMTL_NBUFAT) { _frameTextures[i] = nil; _frameWriteTextures[i] = nil; }
-    }
+    for (NSUInteger k = 0; k < r.length; k++) [self setTexture:t[k] atIndex:r.location + k];
 }
 - (void)setSamplerStates:(const id<MTLSamplerState> __unsafe_unretained [])ss withRange:(NSRange)r {
     for (NSUInteger k = 0; k < r.length; k++) [self setSamplerState:ss[k] atIndex:r.location + k];
@@ -10633,16 +10640,14 @@ static int nvp_fast_off(void) {
 - (NSString *)label { return _label; }
 - (id<MTLCommandBuffer>)commandBuffer { NVMTLParallelRenderCommandEncoder *p = _owner; return p ? (id<MTLCommandBuffer>)p->_cb : nil; }   // SPI; answered here, not recorded for replay
 - (void)setLabel:(NSString *)l { _label = [l copy]; }
-- (void)setVertexBuffers:(const id<MTLBuffer> __unsafe_unretained [])b offsets:(const NSUInteger *)o withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) if (b[k]) [(id)self setVertexBuffer:b[k] offset:o ? o[k] : 0 atIndex:r.location + k]; }
-- (void)setVertexBuffers:(const id<MTLBuffer> __unsafe_unretained [])b offsets:(const NSUInteger *)o attributeStrides:(const NSUInteger *)s withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) if (b[k]) [(id)self setVertexBuffer:b[k] offset:o ? o[k] : 0 attributeStride:s ? s[k] : MTLAttributeStrideStatic atIndex:r.location + k]; }
-- (void)setFragmentBuffers:(const id<MTLBuffer> __unsafe_unretained [])b offsets:(const NSUInteger *)o withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) if (b[k]) [(id)self setFragmentBuffer:b[k] offset:o ? o[k] : 0 atIndex:r.location + k]; }
+- (void)setVertexBuffers:(const id<MTLBuffer> __unsafe_unretained [])b offsets:(const NSUInteger *)o withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) [(id)self setVertexBuffer:b[k] offset:o ? o[k] : 0 atIndex:r.location + k]; }
+- (void)setVertexBuffers:(const id<MTLBuffer> __unsafe_unretained [])b offsets:(const NSUInteger *)o attributeStrides:(const NSUInteger *)s withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) [(id)self setVertexBuffer:b[k] offset:o ? o[k] : 0 attributeStride:s ? s[k] : MTLAttributeStrideStatic atIndex:r.location + k]; }
+- (void)setFragmentBuffers:(const id<MTLBuffer> __unsafe_unretained [])b offsets:(const NSUInteger *)o withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) [(id)self setFragmentBuffer:b[k] offset:o ? o[k] : 0 atIndex:r.location + k]; }
 - (void)setVertexTextures:(const id<MTLTexture> __unsafe_unretained [])t withRange:(NSRange)r {
-    for (NSUInteger k = 0; k < r.length; k++) if (t[k]) [(id)self setVertexTexture:t[k] atIndex:r.location + k];
-        else if (nvmtl_frame_trace_on()) [(id)self setVertexTexture:nil atIndex:r.location + k];
+    for (NSUInteger k = 0; k < r.length; k++) [(id)self setVertexTexture:t[k] atIndex:r.location + k];
 }
 - (void)setFragmentTextures:(const id<MTLTexture> __unsafe_unretained [])t withRange:(NSRange)r {
-    for (NSUInteger k = 0; k < r.length; k++) if (t[k]) [(id)self setFragmentTexture:t[k] atIndex:r.location + k];
-        else if (nvmtl_frame_trace_on()) [(id)self setFragmentTexture:nil atIndex:r.location + k];
+    for (NSUInteger k = 0; k < r.length; k++) [(id)self setFragmentTexture:t[k] atIndex:r.location + k];
 }
 - (void)setVertexSamplerStates:(const id<MTLSamplerState> __unsafe_unretained [])s withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) [(id)self setVertexSamplerState:s[k] atIndex:r.location + k]; }
 - (void)setFragmentSamplerStates:(const id<MTLSamplerState> __unsafe_unretained [])s withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) [(id)self setFragmentSamplerState:s[k] atIndex:r.location + k]; }

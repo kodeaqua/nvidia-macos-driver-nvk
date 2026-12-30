@@ -302,10 +302,7 @@ static BOOL nvmtl_embedded_info_due(_Atomic uint64_t *counter) {
 static _Atomic uint64_t nvmtl_embedded_empty_count, nvmtl_embedded_bound_count;
 static void nvmtl_clear_embedded_slot(NVMTLCommandBuffer *cb, uint32_t set, uint32_t slot, BOOL sampler) {
     if (sampler) nvmtl_vk_bind_parked_sampler(&cb->_c, set, slot, NULL);
-    else {
-        nvmtl_vk_bind_texture_view(&cb->_c, set, slot, NULL);
-        nvmtl_vk_bind_storage_view(&cb->_c, set, slot, NULL);
-    }
+    else nvmtl_clear_texture_slot(&cb->_c, set, slot);
 }
 void nvmtl_bind_embedded(NVMTLCommandBuffer *cb, uint32_t set, NVMTLFunction *fn, NVMTLBuffer *__strong const *bufAt, const NSUInteger *offAt)
 {
