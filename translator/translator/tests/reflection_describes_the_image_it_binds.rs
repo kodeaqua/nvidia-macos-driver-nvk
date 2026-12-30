@@ -91,7 +91,7 @@ fn every_shape_the_type_name_grammar_produces_matches_its_emitted_image() {
 }
 
 #[test]
-fn a_texel_read_cube_reflects_the_two_dimensional_array_it_binds() {
+fn a_texel_read_cube_reflects_the_cube_it_binds() {
     let (spirv, reflection) = translate(CUBE_TEXEL_COPY, Stage::Kernel, "cube_texel_copy");
     assert_shapes_match_the_module("the cube texel copy", &spirv, &reflection);
 
@@ -103,8 +103,8 @@ fn a_texel_read_cube_reflects_the_two_dimensional_array_it_binds() {
     let source = shapes[&32];
     assert_eq!(
         (source.dimension, source.arrayed),
-        (TextureDimension::D2, true),
-        "the texel-read cube binds as a 2D array, so a consumer must create a 2D-array view"
+        (TextureDimension::Cube, false),
+        "the texture heap holds a cube view, so the texel-read cube must stay a cube"
     );
     let destination = shapes[&481];
     assert_eq!(

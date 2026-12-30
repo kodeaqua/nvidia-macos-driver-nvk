@@ -747,6 +747,7 @@ pub fn reflect_sanitized(
     reflection.function_constants = meta::parse_function_constants(san_ll);
     reflection.refine_buffer_access_from_entry(san_ll);
     reflection.add_static_samplers(san_ll)?;
+    reflection.add_cube_read_sampler(san_ll);
     if stage == passes::Stage::Kernel
         && native::requires_device_address_model_for_source(
             san_ll,

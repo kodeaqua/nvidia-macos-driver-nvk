@@ -656,6 +656,72 @@ declare { <4 x float>, i8 } @air.sample_texture_cube.v4f32(ptr addrspace(1), ptr
 }
 
 #[test]
+fn cube_texel_reads_keep_a_cube_image_and_report_their_sampler_without_translating() {
+    for (name, layer) in [("cube", ""), ("cube_array", ", i32 1")] {
+        let ll = format!(
+            r#"target triple = "spirv-unknown-vulkan1.2"
+
+define void @k(ptr addrspace(1) %tex, ptr addrspace(1) %out, i32 %gid) {{
+entry:
+  %read = tail call {{ <4 x float>, i8 }} @air.read_texture_{name}.v4f32(ptr addrspace(1) %tex, <2 x i32> zeroinitializer, i32 0{layer}, i32 1, i32 1)
+  %value = extractvalue {{ <4 x float>, i8 }} %read, 0
+  store <4 x float> %value, ptr addrspace(1) %out, align 16
+  ret void
+}}
+
+declare {{ <4 x float>, i8 }} @air.read_texture_{name}.v4f32(ptr addrspace(1), <2 x i32>, i32{declared}, i32, i32)
+
+!air.kernel = !{{!0}}
+!0 = !{{ptr @k, !1, !2}}
+!1 = !{{}}
+!2 = !{{!3, !4, !5}}
+!3 = !{{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read", !"air.arg_type_name", !"texture{name}<float, read>"}}
+!4 = !{{i32 1, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}}
+!5 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}}
+"#,
+            declared = if layer.is_empty() { "" } else { ", i32" },
+        );
+        let options = crate::passes::TransformOptions::default();
+        let reflection =
+            crate::reflect_sanitized(&ll, crate::passes::Stage::Kernel, options).expect("reflect");
+        let reported = reflection
+            .bindings
+            .iter()
+            .find(|binding| binding.kind == ResourceKind::StaticSampler)
+            .expect("the read sampler is reported");
+        assert_eq!(reported.metal_index, 31);
+        assert_eq!(
+            reported.static_sampler,
+            Some(StaticSamplerState::synthesized_read_sampler())
+        );
+
+        let tmp = std::env::temp_dir().join(format!("m2v_cube_read_{}_{name}", std::process::id()));
+        std::fs::create_dir_all(&tmp).expect("scratch directory");
+        let spirv =
+            crate::translate_sanitized_native(&ll, crate::passes::Stage::Kernel, &tmp)
+                .expect("translate");
+        let module = crate::spirv_module::load_bytes(&spirv).expect("load");
+        let images = module
+            .types_global_values
+            .iter()
+            .filter(|inst| inst.class.opcode == spirv::Op::TypeImage)
+            .collect::<Vec<_>>();
+        assert!(!images.is_empty());
+        assert!(images.iter().all(|image| {
+            image.operands[1] == crate::spirv_module::Operand::Dim(spirv::Dim::DimCube)
+                && image.operands[3]
+                    == crate::spirv_module::Operand::LiteralBit32(u32::from(!layer.is_empty()))
+        }));
+        let read_sampler = reported.descriptor.expect("descriptor").binding;
+        assert!(module.annotations.iter().any(|inst| {
+            inst.operands.get(1)
+                == Some(&crate::spirv_module::Operand::Decoration(spirv::Decoration::Binding))
+                && inst.operands.get(2) == Some(&crate::spirv_module::Operand::LiteralBit32(read_sampler))
+        }));
+    }
+}
+
+#[test]
 fn an_inline_integer_sampler_reflects_as_a_static_sampler() {
     // Older Metal toolchains (here: Apple LLVM 902.14, SDK 10.15.4) write a constexpr sampler's packed state word
     // straight into the call as an inttoptr constant, with no `!air.sampler_states` entry. 0x8000000000080a92 is

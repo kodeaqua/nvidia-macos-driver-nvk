@@ -434,6 +434,10 @@ impl DescriptorLayout {
         self.storage_textures.binding(index)
     }
 
+    pub(crate) const fn read_sampler_binding(self) -> u32 {
+        self.samplers.end - 1
+    }
+
     pub const fn sampler_binding(self, index: u32) -> Option<u32> {
         if index < SAMPLER_ARGUMENT_COUNT {
             self.samplers.binding(index)
@@ -2817,6 +2821,42 @@ impl ShaderReflection {
         }
     }
 
+    fn push_static_sampler(&mut self, binding: u32, state: StaticSamplerState) {
+        self.bindings.push(ResourceBinding {
+            kind: ResourceKind::StaticSampler,
+            metal_index: binding - self.descriptor_layout.samplers.start,
+            descriptor: Some(DescriptorLocation {
+                set: self.descriptor_layout.set,
+                binding,
+                count: 1,
+            }),
+            param_index: None,
+            stage_input_location: None,
+            address_space: None,
+            declared_size: None,
+            extent: None,
+            footprint: None,
+            type_layout: None,
+            type_name: None,
+            texture_shape: None,
+            embedded_source: None,
+            access: None,
+            static_sampler: Some(state),
+        });
+    }
+
+    pub(crate) fn add_cube_read_sampler(&mut self, ll: &str) {
+        let binding = self.descriptor_layout.read_sampler_binding();
+        let occupied = self.bindings.iter().any(|resource| {
+            resource.descriptor.is_some_and(|location| {
+                (location.binding..location.binding + location.count).contains(&binding)
+            })
+        });
+        if ll.contains("@air.read_texture_cube") && !occupied {
+            self.push_static_sampler(binding, StaticSamplerState::synthesized_read_sampler());
+        }
+    }
+
     pub(crate) fn add_static_samplers(&mut self, ll: &str) -> Result<(), String> {
         let constants = parse_static_sampler_constants(ll)?;
         if constants.is_empty() {
@@ -2839,27 +2879,7 @@ impl ShaderReflection {
                     )
                 })?;
             occupied.insert(binding);
-            self.bindings.push(ResourceBinding {
-                kind: ResourceKind::StaticSampler,
-                metal_index: binding - self.descriptor_layout.samplers.start,
-                descriptor: Some(DescriptorLocation {
-                    set: self.descriptor_layout.set,
-                    binding,
-                    count: 1,
-                }),
-                param_index: None,
-                stage_input_location: None,
-                address_space: None,
-                declared_size: None,
-                extent: None,
-                footprint: None,
-                type_layout: None,
-                type_name: None,
-                texture_shape: None,
-                embedded_source: None,
-                access: None,
-                static_sampler: Some(StaticSamplerState::from_air_words(words)?),
-            });
+            self.push_static_sampler(binding, StaticSamplerState::from_air_words(words)?);
         }
         Ok(())
     }

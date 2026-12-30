@@ -722,13 +722,18 @@ pub(in crate::passes) fn build_pixel_fetch_coord_from_signed_components(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(in crate::passes) struct CubeTexel {
+    pub coord: Word,
+    pub face: Word,
+    pub slice: Option<Word>,
+    pub lod: Option<Word>,
+}
+
 pub(in crate::passes) fn cube_fetch_as_center_sample(
     ctx: &mut Ctx,
     out: &mut Vec<Instruction>,
     img: Word,
-    coord: Word,
-    face: Word,
+    texel: CubeTexel,
     fetch_v4: Word,
     color: Word,
     sampler_arg: Option<Word>,
@@ -745,8 +750,9 @@ pub(in crate::passes) fn cube_fetch_as_center_sample(
     let img = load_image_if_pointer(ctx, img, out);
     let float = ctx.ty_float();
     let v3f = ctx.ty_vecf(3);
-    let (coord32, _) = coerce_image_coord32_typed(ctx, coord, out, "air.read_texture cube coord")?;
-    let face32 = coerce_image_coord32(ctx, face, out, "air.read_texture cube face")?;
+    let (coord32, _) =
+        coerce_image_coord32_typed(ctx, texel.coord, out, "air.read_texture cube coord")?;
+    let face32 = coerce_image_coord32(ctx, texel.face, out, "air.read_texture cube face")?;
     let uint = ctx.ty_uint();
     let extract = |vec: Word, idx: u32, ctx: &mut Ctx, out: &mut Vec<Instruction>| {
         let id = ctx.module.fresh_id();
@@ -760,8 +766,11 @@ pub(in crate::passes) fn cube_fetch_as_center_sample(
     };
     let x = extract(coord32, 0, ctx, out);
     let y = extract(coord32, 1, ctx, out);
-    let lod_zero = ctx.const_uint(0);
-    let size = query_image_size(ctx, img, 2, false, lod_zero, out);
+    let lod = match texel.lod {
+        Some(lod) => coerce_image_coord32(ctx, lod, out, "air.read_texture cube lod")?,
+        None => ctx.const_uint(0),
+    };
+    let size = query_image_size(ctx, img, 2, texel.slice.is_some(), lod, out);
     let w = extract(size, 0, ctx, out);
     let h = extract(size, 1, ctx, out);
     let to_float = |v: Word, ctx: &mut Ctx, out: &mut Vec<Instruction>| {
@@ -907,16 +916,32 @@ pub(in crate::passes) fn cube_fetch_as_center_sample(
         Some(si),
         vec![Operand::IdRef(img), Operand::IdRef(sampler)],
     ));
-    let lod0 = ctx.const_float(0.0);
+    let sample_coord = match texel.slice {
+        Some(slice) => {
+            let slice = coerce_image_coord32(ctx, slice, out, "air.read_texture cube slice")?;
+            let slice = to_float(slice, ctx, out);
+            let v4f = ctx.ty_vecf(4);
+            let id = ctx.module.fresh_id();
+            out.push(Instruction::new(
+                Op::CompositeConstruct,
+                Some(v4f),
+                Some(id),
+                vec![Operand::IdRef(dir), Operand::IdRef(slice)],
+            ));
+            id
+        }
+        None => dir,
+    };
+    let lod = to_float(lod, ctx, out);
     out.push(Instruction::new(
         Op::ImageSampleExplicitLod,
         Some(fetch_v4),
         Some(color),
         vec![
             Operand::IdRef(si),
-            Operand::IdRef(dir),
+            Operand::IdRef(sample_coord),
             Operand::ImageOperands(spirv::ImageOperands::LOD),
-            Operand::IdRef(lod0),
+            Operand::IdRef(lod),
         ],
     ));
     Ok(())

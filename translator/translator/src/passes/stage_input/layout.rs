@@ -54,7 +54,10 @@ impl Ctx {
             return Ok(v);
         }
         let layout = self.descriptor_layout;
-        let binding = allocate_static_sampler_binding(&self.module, layout)
+        let occupied = crate::spirv_module::descriptor_bindings_in_set(&self.module, layout.set);
+        let binding = Some(layout.read_sampler_binding())
+            .filter(|binding| !occupied.contains(binding))
+            .or_else(|| allocate_static_sampler_binding(&self.module, layout))
             .ok_or_else(|| "no free sampler binding for synthesized read sampler".to_string())?;
         let sty = self.ty_sampler();
         let var = self.placeholder_descriptor(sty, binding);

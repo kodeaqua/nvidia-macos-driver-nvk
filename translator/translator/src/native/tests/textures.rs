@@ -2548,7 +2548,7 @@ declare { <4 x float>, i8 } @air.sample_texture_cube.v4f32(ptr addrspace(1), ptr
         "both the cube read and the cube sample lower to explicit-LOD samples: {asm}"
     );
     assert!(asm.contains("Binding 160"), "{asm}");
-    assert!(asm.contains("Binding 161"), "{asm}");
+    assert!(asm.contains("Binding 191"), "{asm}");
     if std::process::Command::new("spirv-val")
         .arg("--version")
         .output()

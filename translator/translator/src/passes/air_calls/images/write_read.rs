@@ -293,9 +293,6 @@ pub(in crate::passes) fn lower_read(
         .unwrap_or((Dim::Dim2D, false));
     let cube = dim == Dim::DimCube && !arrayed;
     let cube_array = dim == Dim::DimCube && arrayed;
-    if cube_array && !image_is_storage(ctx, img) {
-        return Err("air.read_texture on a sampled cube array texture is unsupported".into());
-    }
     let (coord, layer, lod, slice) = if cube_array {
         let base = if value_is_int_or_intvec(ctx, args[1]) {
             1
@@ -322,8 +319,9 @@ pub(in crate::passes) fn lower_read(
         (coord, layer, lod, None)
     };
     let mut out = vec![];
+    let sampled_cube = dim == Dim::DimCube && !image_is_storage(ctx, img);
     let layer = match (layer, slice) {
-        (Some(face), Some(slice)) => Some(combine_cube_array_layer(
+        (Some(face), Some(slice)) if !sampled_cube => Some(combine_cube_array_layer(
             ctx,
             face,
             slice,
@@ -334,15 +332,19 @@ pub(in crate::passes) fn lower_read(
     };
     let fetch_v4 = image_fetch_v4(ctx, img, v4);
     let color = ctx.module.fresh_id();
-    if cube && !image_is_storage(ctx, img) {
+    if sampled_cube {
         let face = layer.ok_or("air.read_texture cube read missing face")?;
         let sampler_arg = (!value_is_int_or_intvec(ctx, args[1])).then_some(args[1]);
         cube_fetch_as_center_sample(
             ctx,
             &mut out,
             img,
-            coord,
-            face,
+            CubeTexel {
+                coord,
+                face,
+                slice,
+                lod,
+            },
             fetch_v4,
             color,
             sampler_arg,
