@@ -885,11 +885,20 @@ pub fn translate_native_no_retry_with_options(
 /// (VFX's RT kernels), and a texture or device pointer a helper returns, which comes back as a bare 64-bit handle
 /// (VFX's pbr_fragment and particle fragment shaders: "SampledImage ... inconsistent" with an i64 image operand, and an
 /// access chain whose base is an i64). Measured on VFX (macOS 26.7.1): LLVM's inliner on the same modules makes all
-/// of them translate and validate.
+/// of them translate and validate. The same goes for a helper that reads its struct or vector parameter byte by byte (an
+/// ASTC decoder's 16-byte block): only the inlined read sees the local object the bytes belong to.
 fn needs_helper_inline(error: &str) -> bool {
     (error.contains("ray query: the acceleration structure operand") && error.contains("has no definition"))
         || error.contains("owned SampledImage image, sampler, and result types are inconsistent")
-        || (error.contains("violates its access-chain contract") && error.contains("(TypeInt 64 0), which is not a pointer type"))
+        || (error.contains("violates its access-chain contract")
+            && [
+                "(TypeInt 64 0), which is not a pointer type",
+                "a struct member index must be an OpConstant",
+                " selects member ",
+                "the index path selects ",
+            ]
+            .iter()
+            .any(|shape| error.contains(shape)))
 }
 
 fn ray_query_inline_retry<T>(san_ll: &str, first: Result<T, String>, again: impl FnOnce(&str) -> Result<T, String>) -> Result<T, String> {
@@ -1941,6 +1950,48 @@ mod helper_inline_retry_tests {
         let first: Result<u8, String> = Err("some other refusal".into());
         let out = ray_query_inline_retry("define void @k() {\n  ret void\n}\n", first, |_| Ok(1));
         assert_eq!(out, Err("some other refusal".into()));
+    }
+
+    #[test]
+    fn a_helper_reading_its_struct_parameter_by_byte_translates() {
+        for index in ["%i64", "5"] {
+            let ll = format!(
+                r#"
+target triple = "air64_v28-apple-macosx26.7.0"
+%union.E = type {{ <4 x i32> }}
+
+define void @k(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %i) {{
+  %p = alloca %union.E, align 16
+  %v = load <4 x i32>, ptr addrspace(1) %in, align 16
+  %q = getelementptr inbounds %union.E, ptr %p, i64 0, i32 0
+  store <4 x i32> %v, ptr %q, align 16
+  %r = call fastcc i32 @byte_at(ptr nonnull %p, i32 %i)
+  store i32 %r, ptr addrspace(1) %out, align 4
+  ret void
+}}
+define internal fastcc i32 @byte_at(ptr readonly captures(none) %block, i32 %i) {{
+  %i64 = zext i32 %i to i64
+  %at = getelementptr inbounds i8, ptr %block, i64 {index}
+  %byte = load i8, ptr %at, align 1
+  %wide = zext i8 %byte to i32
+  ret i32 %wide
+}}
+!air.kernel = !{{!0}}
+!0 = !{{ptr @k, !1, !2}}
+!1 = !{{}}
+!2 = !{{!3, !4, !5}}
+!3 = !{{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"uint4", !"air.arg_name", !"in"}}
+!4 = !{{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}}
+!5 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}}
+"#
+            );
+            crate::translate_native_no_retry_constructed_with_options(
+                &ll,
+                crate::passes::Stage::Kernel,
+                crate::passes::TransformOptions::default(),
+            )
+            .unwrap_or_else(|error| panic!("{index}: {error}"));
+        }
     }
 
     #[test]

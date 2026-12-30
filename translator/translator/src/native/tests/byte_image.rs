@@ -195,17 +195,19 @@ fn rsprobe_p9_store_float_hi_translates_and_validates() {
 }
 
 #[test]
+fn rsprobe_p10_load_float_bytegep_translates_and_validates() {
+    rsprobe_translates(
+        "P10_load_float_bytegep",
+        include_str!("fixtures/rsprobe/P10_load_float_bytegep.ll"),
+    );
+}
+
+#[test]
 fn rsprobe_straddling_byte_gep_views_refuse_loud() {
-    for (name, ll) in [
-        (
-            "P10_load_float_bytegep",
-            include_str!("fixtures/rsprobe/P10_load_float_bytegep.ll"),
-        ),
-        (
-            "P11_store_float_bytegep",
-            include_str!("fixtures/rsprobe/P11_store_float_bytegep.ll"),
-        ),
-    ] {
+    for (name, ll) in [(
+        "P11_store_float_bytegep",
+        include_str!("fixtures/rsprobe/P11_store_float_bytegep.ll"),
+    )] {
         let tmp = rsprobe_tmp(name);
         let r =
             std::panic::catch_unwind(|| crate::translate_sanitized_native(ll, Stage::Kernel, &tmp));
