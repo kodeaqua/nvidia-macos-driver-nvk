@@ -6452,6 +6452,40 @@ declare void @air.write_imageblock_slice_to_texture_2d.v4f16(ptr addrspace(1), p
 }
 
 #[test]
+fn a_slot_of_a_texture_list_the_function_constants_switched_off_reads_as_nothing() {
+    let ll = r#"
+target triple = "air64_v28-apple-macosx26.7.0"
+%T = type { ptr addrspace(1) }
+@list_start = internal addrspace(2) global i32 4, align 4
+@list_length = internal addrspace(2) global i32 2, align 4
+@list_enabled = internal addrspace(2) global i8 0, align 1
+
+define void @k(ptr %list, ptr addrspace(1) %out, i32 %i) {
+  %slot = getelementptr inbounds %T, ptr %list, i64 1, i32 0
+  %texture = load ptr addrspace(1), ptr %slot, align 8
+  %sampler = tail call ptr addrspace(2) @air.get_read_sampler()
+  %texel = tail call { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1) %texture, ptr addrspace(2) %sampler, <2 x i32> zeroinitializer, <2 x i32> zeroinitializer, i32 0, i32 1)
+  %value = extractvalue { <4 x float>, i8 } %texel, 0
+  store <4 x float> %value, ptr addrspace(1) %out, align 16
+  ret void
+}
+declare ptr addrspace(2) @air.get_read_sampler()
+declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
+
+!air.kernel = !{!0}
+!0 = !{ptr @k, !1, !2}
+!1 = !{}
+!2 = !{!3, !5, !6}
+!3 = !{i32 0, !"air.function_constant", !4, !"air.texture", !"air.location_index", ptr addrspace(2) @list_start, ptr addrspace(2) @list_length, !"air.sample", !"air.arg_type_name", !"array_ref<texture2d<float, sample>>", !"air.arg_name", !"list"}
+!4 = !{ptr addrspace(2) @list_enabled, !"bool", !"list_enabled"}
+!5 = !{i32 1, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}
+!6 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
+"#;
+    crate::translate_native_no_retry_constructed_with_options(ll, Stage::Kernel, passes::TransformOptions::default())
+        .expect("a switched-off list is known to hold no texture");
+}
+
+#[test]
 fn native_kernel_imageblock_scale_survives_rebuilding_the_coordinate_by_lane() {
     let ll = r#"
 target triple = "spirv-unknown-vulkan1.2"

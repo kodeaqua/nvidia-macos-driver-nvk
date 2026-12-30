@@ -151,6 +151,7 @@ fn lower_sampling_call(
 /// draws nothing and no error says why (a terminal with its background and no text). Facts recorded for such a load say
 /// where the placeholder came from, so a call whose texture operand is one is refused, with the words the inline retry
 /// looks for; the retry inlines the helper and forwards the fields, and the call is lowered again from the text it makes.
+/// A list of textures the function constants switched off is not such an object: its slots are known to hold nothing.
 fn refuse_texture_from_unforwarded_field(
     ctx: &Ctx,
     name: &str,
@@ -166,12 +167,13 @@ fn refuse_texture_from_unforwarded_field(
     let Some(&handle) = args.first() else {
         return Ok(());
     };
+    let field = ctx
+        .emit_sidecar
+        .local_pointer_field_loads
+        .iter()
+        .find(|fact| fact.id == handle);
     if !loses_data_when_absent
-        || !ctx
-            .emit_sidecar
-            .local_pointer_field_loads
-            .iter()
-            .any(|fact| fact.id == handle)
+        || field.is_none_or(|fact| ctx.variant_absent_texture_values.contains(&fact.root))
     {
         return Ok(());
     }

@@ -2314,6 +2314,30 @@ entry:
     }
 
     #[test]
+    fn a_pointer_read_past_a_single_local_object_uses_the_object() {
+        let ll = |access: &str| {
+            format!(
+                r#"%T = type {{ ptr addrspace(1) }}
+define void @k(ptr addrspace(1) %tex) {{
+entry:
+  %one = alloca %T, align 8
+  %field = getelementptr inbounds %T, ptr %one, i64 0, i32 0
+  store ptr addrspace(1) %tex, ptr %field, align 8
+  %slot = getelementptr {access}, i32 0
+  %read = load ptr addrspace(1), ptr %slot, align 8
+  call void @use(ptr addrspace(1) %read)
+  ret void
+}}
+"#
+            )
+        };
+        let forwarded = inline_and_forward_object_fields(&ll("inbounds %T, ptr %one, i64 5")).unwrap();
+        assert!(forwarded.contains("call void @use(ptr addrspace(1) %tex)"), "{forwarded}");
+        let kept = inline_and_forward_object_fields(&ll("%T, ptr %one, i64 5")).unwrap_or_default();
+        assert!(!kept.contains("call void @use(ptr addrspace(1) %tex)"), "{kept}");
+    }
+
+    #[test]
     fn a_loop_phi_above_the_call_names_the_inlined_result() {
         let ll = r#"
 define void @k(ptr addrspace(1) %o) {
@@ -3207,6 +3231,9 @@ fn split_sampler_phi_samples_in(f: &mut FuncBlock) -> bool {
 /// address), so that `0, 1` and `0, 1, 0, 0, 0` name one field. A chained GEP is composed only when its first index is 0
 /// and its source type has the layout of the type at that address, of one of its first members, or of a struct whose
 /// first members lead to it through the GEP's own zero indices; anything else is left as written.
+///
+/// MPS wraps one texture in a local and reads it as a list, one arm per slot (`getelementptr inbounds T, %one, 5, 0`). A
+/// load past the only object is undefined, so its arm never runs; the address becomes the object's own, which exists.
 fn canonicalize_local_field_addresses_in(f: &mut FuncBlock, named: &HashMap<String, super::ir::LlType>) -> bool {
     use super::ir::LlType;
     struct Addr {
@@ -3363,7 +3390,9 @@ fn canonicalize_local_field_addresses_in(f: &mut FuncBlock, named: &HashMap<Stri
             let Some(base) = base.trim().strip_prefix("ptr ").and_then(|base| addrs.get(base.trim())) else { continue };
             let Ok(source) = super::parse::parse_type(source_text.trim()) else { continue };
             let Some(indices) = constant_indices(&indices.join(",")) else { continue };
-            if indices.first() != Some(&0) {
+            let past_the_object =
+                || inbounds && base.path.is_empty() && same_layout(&base.ty, &source, named, 0) && pointer_access_only(name);
+            if indices.first() != Some(&0) && !past_the_object() {
                 continue;
             }
             // The source type sits at the base address when it has the layout of the type there or of one of its first

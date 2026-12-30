@@ -41,6 +41,10 @@
   is safe. The late-frame report drops its old rhythm after a pause.
 - The pool of pre-cleared video memory scans fewer slots. `debug.nvrmfb_vram_prezero_burst` (root only, default 0 = no extra
   limit) caps the work per refill. The pool stays off on cards with a small BAR1 window, such as a 256 MB one.
+- Shaders whose helper function reads a local struct or vector byte by byte get a pipeline. They were refused; Apple's ASTC
+  decoder is one. Eight such reads return the right values on a GTX 1660 SUPER (`tools/test_byte_view_helpers_gpu.m`).
+- The batch kernels of Metal Performance Shaders' pooling gradient translate. They name texture lists that the kernel's
+  constants switch off, and the translator took those for textures it had lost. They pass validation; not run on a GPU.
 
 ## Fork changes after 3.4.1 (3.4.2-nvk)
 
