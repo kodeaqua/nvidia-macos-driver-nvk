@@ -41,6 +41,16 @@ int main(void)
     arm("an interval under the 4 ms floor is never a frame time (a burst of fast presents is not a baseline)", total == 0);
     memset(&s, 0, sizeof s);
     arm("a clock that goes backwards reports nothing", nvmtl_late_note(&s, 100 * MS) == 0 && nvmtl_late_note(&s, 50 * MS) == 0);
+    memset(&s, 0, sizeof s); t = 50000 * MS;
+    for (int i = 0; i < 12; i++) nvmtl_late_note(&s, t += 8 * MS);
+    nvmtl_late_note(&s, t += 20 * MS);
+    nvmtl_late_note(&s, t += 20 * MS);
+    nvmtl_late_note(&s, t += 500 * MS);
+    total = 0;
+    for (int i = 0; i < 12; i++) total += nvmtl_late_note(&s, t += 33 * MS);
+    arm("resume at a slower cadence drops stale batches and learns a new baseline", total == 0);
+    nvmtl_late_note(&s, t - 100 * MS);
+    arm("an old sample cannot stretch the next interval", nvmtl_late_note(&s, t + 33 * MS) == 0 && !s.pending);
     printf(fails ? "FAILED %d\n" : "ok\n", fails);
     return fails != 0;
 }

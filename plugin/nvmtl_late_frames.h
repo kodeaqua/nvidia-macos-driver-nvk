@@ -29,10 +29,14 @@ struct nvmtl_late {
 static inline uint32_t nvmtl_late_note(struct nvmtl_late *s, uint64_t now_ns)
 {
     uint64_t gap;
-    if (s->last_ns == 0 || now_ns <= s->last_ns) { s->last_ns = now_ns; return 0; }
+    if (now_ns <= s->last_ns) return 0;
+    if (!s->last_ns) { s->last_ns = now_ns; return 0; }
     gap = now_ns - s->last_ns;
     s->last_ns = now_ns;
-    if (gap > NVMTL_LATE_PAUSE_NS) return 0;
+    if (gap > NVMTL_LATE_PAUSE_NS) {
+        s->filled = s->pos = s->pending = 0;
+        return 0;
+    }
     if (s->filled >= NVMTL_LATE_MIN_SAMPLES) {
         uint64_t base = ~0ull;
         unsigned i;

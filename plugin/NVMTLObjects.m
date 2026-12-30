@@ -10017,11 +10017,16 @@ static void nvmtl_late_present(void) {
         });
         if (fps) {
             os_unfair_lock_lock(&pace_lock);
-            const uint64_t wait = nvmtl_fps_pace(&pacer, clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW));
+            const uint64_t start = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+            uint64_t wait = nvmtl_fps_pace(&pacer, start);
+            const uint64_t deadline = start + wait;
             os_unfair_lock_unlock(&pace_lock);
-            if (wait) {
+            while (wait) {
                 struct timespec ts = { (time_t)(wait / 1000000000ull), (long)(wait % 1000000000ull) };
-                while (nanosleep(&ts, &ts) == -1 && errno == EINTR) {}
+                if (nanosleep(&ts, NULL) == 0 || errno != EINTR) break;
+                const uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+                if (now >= deadline) break;
+                wait = deadline - now;
             }
         }
     }

@@ -18,18 +18,18 @@ program = r"""
 #include "nvmtl_fps_limit.h"
 
 static _Atomic int initializations, waits;
-static _Thread_local int interrupted;
+static _Thread_local uint64_t elapsed;
 #define nvlog(...) (++initializations)
-#define clock_gettime_nsec_np(clock) 1
+#define clock_gettime_nsec_np(clock) (1 + elapsed)
 static int fake_sleep(const struct timespec *request, struct timespec *remaining) {
-    if (!interrupted) {
-        interrupted = 1;
-        remaining->tv_nsec = 123;
+    if (!elapsed) {
+        elapsed = request->tv_sec * 1000000000ull + request->tv_nsec - 123;
+        if (remaining) remaining->tv_nsec = 456;
         errno = EINTR;
         return -1;
     }
     assert(request->tv_nsec == 123);
-    interrupted = 0;
+    elapsed = 0;
     waits++;
     return 0;
 }
