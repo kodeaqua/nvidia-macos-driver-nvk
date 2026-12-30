@@ -42,3 +42,9 @@ fi
 "$RUNTIME/zink_native_present_probe" "$RUNTIME/libnvk_cgl.dylib" "$RUNTIME/nvk_icd.json" ${NATIVE_MODE[@]+"${NATIVE_MODE[@]}"} default
 "$RUNTIME/zink_native_present_probe" "$RUNTIME/libnvk_cgl.dylib" "$RUNTIME/nvk_icd.json" ${NATIVE_MODE[@]+"${NATIVE_MODE[@]}"} transparent
 echo "Package verification passed."
+WEBKIT_HELPER=$(/usr/sbin/sysctl -n debug.nvwkfixup 2>/dev/null || true)
+case "$WEBKIT_HELPER" in
+  ready*) echo "Safari WebGL helper: $WEBKIT_HELPER" ;;
+  *) echo "NOTE: Safari shows no WebGL or WebGPU content because the NVWebKitFixup helper is not active (${WEBKIT_HELPER:-not loaded})."
+     echo "      Other browsers are not affected. Setup: Optional/NVWebKitFixup/README.md" ;;
+esac

@@ -1,5 +1,14 @@
 ## Fork changes after 3.4.2
 
+- Shaders that read single texels of a cube map (`texturecube.read`) get the texture's own data at every mip level. They
+  read wrong values, because the shader expected a 2D array where the driver binds a cube. Cube arrays read this way
+  failed to create a pipeline and now work.
+- A texture bound before the app creates its first pipeline is no longer replaced by an empty one in that first draw or
+  dispatch.
+- `Verify.command` says when the NVWebKitFixup helper is not active, which leaves Safari without WebGL and WebGPU
+  content, and names the setup guide.
+- The log no longer reports a codec failure (`-12908`) when the add-on has no encoder for the card and the driver keeps
+  its own.
 - A removal that fails and rolls back keeps the DLSS files, the licences and the boot-guard and fallback jobs. They were
   deleted before the removal was final and never restored.
 - The installer closes its interrupted-install record as soon as the new kernel collection is in place. A power loss or

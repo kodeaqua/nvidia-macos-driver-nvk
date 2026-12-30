@@ -768,6 +768,10 @@ static void nvmtl_nvencvt_register(void)
         const char *rv = getenv("NVMTL_NVENCVT_RATING");
         if (rv) { int v = atoi(rv); if (v > 0) rating = v; }
         int32_t st = scoped ? scoped(rating, scope) : r(rating);
+        if (st == -12908 && scope == 2u) {
+            nvlog("nvencvt: the addon added no encoders in %s; Apple's or the driver's own encoders stay in use", me);
+            return;
+        }
         nvlog("nvencvt: external codecs %s in %s (registration -> %d, rating %d, scope %u, %s)",
               st ? "NOT registered" : "REGISTERED", me, (int)st, rating, scope, path);
     });
