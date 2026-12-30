@@ -9983,7 +9983,7 @@ static io_service_t nvmtl_late_service(void) {
     return found;
 }
 static void nvmtl_late_present(void) {
-    static int state = -1; static io_service_t svc; static struct nvmtl_late late; static os_unfair_lock lk = OS_UNFAIR_LOCK_INIT;
+    static _Atomic int state = -1; static io_service_t svc; static struct nvmtl_late late; static os_unfair_lock lk = OS_UNFAIR_LOCK_INIT;
     if (state < 0) { os_unfair_lock_lock(&lk); if (state < 0) { svc = nvmtl_late_service(); state = svc ? 1 : 0; } os_unfair_lock_unlock(&lk); }
     if (state != 1) return;
     os_unfair_lock_lock(&lk);
@@ -9991,12 +9991,13 @@ static void nvmtl_late_present(void) {
     os_unfair_lock_unlock(&lk);
     if (!n) return;
     CFNumberRef cn = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &n);
+    if (!cn) return;
     CFStringRef key = CFSTR("nullmoth-frame-late");
     CFDictionaryRef d = CFDictionaryCreate(kCFAllocatorDefault, (const void **)&key, (const void **)&cn, 1,
                                            &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     kern_return_t kr = d ? IORegistryEntrySetCFProperties(svc, d) : KERN_FAILURE;
     if (d) CFRelease(d);
-    if (cn) CFRelease(cn);
+    CFRelease(cn);
     if (kr != KERN_SUCCESS) { state = 0; nvlog("late-frame report refused (0x%x): reporting is off for this process", kr); }
 }
 - (void)nvmtlRecordDrawable:(id<MTLDrawable>)drawable presentation:(dispatch_block_t)action {
@@ -10006,23 +10007,31 @@ static void nvmtl_late_present(void) {
         // Frame-rate limiter (NVMTL_FPS_LIMIT in the user's conf block; see nvmtl_fps_limit.h). The wait happens on the
         // application's own thread, as the Windows driver's maximum frame rate does, so its render loop slows down and
         // the GPU idles between frames. Resolved once per process: a process with no limit pays one load.
-        static int fps = -1; static nvmtl_fps_pacer pacer; static os_unfair_lock pace_lock = OS_UNFAIR_LOCK_INIT;
-        if (fps < 0) {
+        static int fps; static nvmtl_fps_pacer pacer; static os_unfair_lock pace_lock = OS_UNFAIR_LOCK_INIT;
+        static dispatch_once_t pace_once;
+        dispatch_once(&pace_once, ^{
             fps = nvmtl_fps_limit_for(getenv("NVMTL_FPS_LIMIT"), getprogname());
             nvmtl_fps_pacer_init(&pacer, fps);
             if (fps) nvlog("frame-rate limit %d fps for %s", fps, getprogname());
-        }
+        });
         if (fps) {
             os_unfair_lock_lock(&pace_lock);
             const uint64_t wait = nvmtl_fps_pace(&pacer, clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW));
             os_unfair_lock_unlock(&pace_lock);
-            if (wait) { struct timespec ts = { (time_t)(wait / 1000000000ull), (long)(wait % 1000000000ull) }; nanosleep(&ts, NULL); }
+            if (wait) {
+                struct timespec ts = { (time_t)(wait / 1000000000ull), (long)(wait % 1000000000ull) };
+                while (nanosleep(&ts, &ts) == -1 && errno == EINTR) {}
+            }
         }
     }
     {
         extern void nvmtl_vk_submit_wait_stats(uint64_t *total_ns, uint64_t *waits);
-        static int off = -1;
-        if (off < 0) { const char *e = getenv("NVMTL_NO_FPS"); off = (NVMTL_RELEASE && !nvmtl_process_env_on()) ? 1 : (e && *e && *e != '0') ? 1 : 0; }
+        static int off;
+        static dispatch_once_t stats_once;
+        dispatch_once(&stats_once, ^{
+            const char *e = getenv("NVMTL_NO_FPS");
+            off = (NVMTL_RELEASE && !nvmtl_process_env_on()) || (e && *e && *e != '0');
+        });
         if (!off) {
             static _Atomic uint64_t frames, t0, lastn, lastwns, lastwaits;
             const uint64_t n = atomic_fetch_add(&frames, 1) + 1;

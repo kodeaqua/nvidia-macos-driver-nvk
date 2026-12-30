@@ -1,0 +1,48 @@
+import subprocess
+import tempfile
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+source = (root / "plugin/NVMTLObjects.m").read_text()
+start = source.index("static int fps;", source.index("- (void)nvmtlRecordDrawable:"))
+end = source.index("\n    }", start)
+program = r"""
+#include <assert.h>
+#include <dispatch/dispatch.h>
+#include <errno.h>
+#include <os/lock.h>
+#include <stdatomic.h>
+#include <time.h>
+#include "nvmtl_fps_limit.h"
+
+static _Atomic int initializations, waits;
+static _Thread_local int interrupted;
+#define nvlog(...) (++initializations)
+#define clock_gettime_nsec_np(clock) 1
+static int fake_sleep(const struct timespec *request, struct timespec *remaining) {
+    if (!interrupted) {
+        interrupted = 1;
+        remaining->tv_nsec = 123;
+        errno = EINTR;
+        return -1;
+    }
+    assert(request->tv_nsec == 123);
+    interrupted = 0;
+    waits++;
+    return 0;
+}
+#define nanosleep fake_sleep
+static void present(void) {
+""" + source[start:end] + r"""
+}
+int main(void) {
+    setenv("NVMTL_FPS_LIMIT", "60", 1);
+    dispatch_apply(128, DISPATCH_APPLY_AUTO, ^(size_t i) { (void)i; present(); });
+    assert(initializations == 1 && waits == 127);
+}
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    binary = Path(tmp) / "pacing"
+    subprocess.run(["xcrun", "clang", "-fblocks", "-Wall", "-Werror", "-I", str(root / "plugin"),
+                    "-x", "c", "-", "-o", str(binary)], input=program, text=True, check=True)
+    subprocess.run([binary], check=True)
