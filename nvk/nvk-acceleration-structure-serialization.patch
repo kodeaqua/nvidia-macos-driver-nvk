@@ -1,0 +1,107 @@
+--- a/src/nouveau/vulkan/bvh/encode_ttu.comp
++++ b/src/nouveau/vulkan/bvh/encode_ttu.comp
+@@ -525,6 +525,14 @@
+       copy_bvh();
+       return;
+    }
++   if (args.mode == NVK_HWRT_QUERY_VALUE) {
++      if (gl_GlobalInvocationID.x == 0u) {
++         put64(args.output_bvh, 0, args.source_limit);
++         memoryBarrierBuffer();
++         put32(args.query_available, 0, 1u);
++      }
++      return;
++   }
+    if (args.mode == NVK_HWRT_QUERY_COMPACTED_SIZE) {
+       if (gl_GlobalInvocationID.x == 0u)
+          write_compacted_size();
+--- a/src/nouveau/vulkan/nvk_acceleration_structure.c
++++ b/src/nouveau/vulkan/nvk_acceleration_structure.c
+@@ -703,27 +703,6 @@
+    nvk_accel_restore(cmd, &saved);
+ }
+ 
+-/* After a finished structure was copied or deserialized to a new address: rewrite the hardware structure's own address. */
+-static void
+-nvk_hwrt_relocate(struct nvk_cmd_buffer *cmd, uint64_t dst_va)
+-{
+-   struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
+-   VkCommandBuffer commandBuffer = nvk_cmd_buffer_to_handle(cmd);
+-
+-   VkMemoryBarrier2 mb = {
+-      .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+-      .srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+-      .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
+-      .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+-      .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+-   };
+-   VkDependencyInfo di = { .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &mb };
+-   dev->vk.dispatch_table.CmdPipelineBarrier2(commandBuffer, &di);
+-
+-   const struct nvk_hwrt_encode_args args = { .output_bvh = dst_va, .mode = 1 };
+-   nvk_accel_dispatch(cmd, &args, 1);
+-}
+-
+ /* ---- curve geometry --------------------------------------------------------------------------------------------- */
+ 
+ struct nvk_curve_aabb_args {
+@@ -978,10 +957,14 @@
+    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+    VK_FROM_HANDLE(vk_acceleration_structure, dst, pInfo->dst);
+ 
+-   nvk_cmd_dma_copy_addr(cmd, vk_acceleration_structure_get_va(dst),
+-                         pInfo->src.deviceAddress + sizeof(struct vk_accel_struct_serialization_header), dst->size);
+-   if (nvk_hwrt_build_enabled())
+-      nvk_hwrt_relocate(cmd, vk_acceleration_structure_get_va(dst));
++   const struct nvk_hwrt_encode_args args = {
++      .intermediate_bvh = pInfo->src.deviceAddress + sizeof(struct vk_accel_struct_serialization_header),
++      .output_bvh = vk_acceleration_structure_get_va(dst),
++      .source_limit = dst->size,
++      .destination_limit = dst->size,
++      .mode = NVK_HWRT_COPY_BVH,
++   };
++   nvk_accel_dispatch(cmd, &args, DIV_ROUND_UP(MIN2(dst->size, 256 * 1024), 256));
+ }
+ 
+ VKAPI_ATTR void VKAPI_CALL
+@@ -991,7 +974,8 @@
+ {
+    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+    VK_FROM_HANDLE(nvk_query_pool, pool, queryPool);
+-   if (queryType != VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR) {
++   const bool serialization = queryType == VK_QUERY_TYPE_ACCELERATION_STRUCTURE_SERIALIZATION_SIZE_KHR;
++   if (!serialization && queryType != VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR) {
+       vk_command_buffer_set_error(&cmd->vk, VK_ERROR_FEATURE_NOT_PRESENT);
+       return;
+    }
+@@ -1001,9 +985,10 @@
+       const struct nvk_hwrt_encode_args args = {
+          .intermediate_bvh = vk_acceleration_structure_get_va(src),
+          .output_bvh = nvk_query_value_addr(pool, firstQuery + i),
+-         .source_limit = src->size,
++         .source_limit = src->size +
++                         (serialization ? sizeof(struct vk_accel_struct_serialization_header) : 0),
+          .query_available = nvk_query_available_addr(pool, firstQuery + i),
+-         .mode = NVK_HWRT_QUERY_COMPACTED_SIZE,
++         .mode = serialization ? NVK_HWRT_QUERY_VALUE : NVK_HWRT_QUERY_COMPACTED_SIZE,
+       };
+       nvk_accel_dispatch(cmd, &args, 1);
+    }
+--- a/src/nouveau/vulkan/nvk_query_pool.c
++++ b/src/nouveau/vulkan/nvk_query_pool.c
+@@ -43,6 +43,7 @@
+    case VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT:
+    case VK_QUERY_TYPE_TIMESTAMP:
+    case VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR:
++   case VK_QUERY_TYPE_ACCELERATION_STRUCTURE_SERIALIZATION_SIZE_KHR:
+       return 1;
+ 
+    case VK_QUERY_TYPE_PIPELINE_STATISTICS:
+@@ -65,6 +66,7 @@
+    case VK_QUERY_TYPE_OCCLUSION:
+    case VK_QUERY_TYPE_TIMESTAMP:
+    case VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR:
++   case VK_QUERY_TYPE_ACCELERATION_STRUCTURE_SERIALIZATION_SIZE_KHR:
+       break;
+ 
+    case VK_QUERY_TYPE_PIPELINE_STATISTICS: {

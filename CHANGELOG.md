@@ -7,6 +7,13 @@
   (`tools/test_byte_to_float_gpu.m`). Needs a rebuilt NVK library.
 - Vulkan apps can query the compacted size of a ray tracing acceleration structure on cards without the opt-in hardware
   traversal. Recording that query made the whole command buffer fail. Needs a rebuilt NVK library.
+- Vulkan apps can query the serialization size of an acceleration structure and restore a saved one into a larger one.
+  The query was refused, and creating its query pool was undefined behaviour. Restoring read as many bytes as the new
+  structure holds, past the end of the saved data. Checked on a GTX 1660 SUPER
+  (`tools/test_acceleration_structure_copy_gpu.c`). Needs a rebuilt NVK library.
+- Vulkan barriers for acceleration structure access flush and invalidate the shader caches. They only waited for the GPU,
+  so a scene rebuilt in the same memory could be traced from stale data. Found by reading; no wrong picture was
+  reproduced. Needs a rebuilt NVK library.
 - NVK reports a failed kernel call as a failure. It took a refused call, for example while the card is asleep, for a
   success with empty results. Needs a rebuilt NVK library; the failure path is tested on the host only.
 - With GPU memory full, creating a texture view or sampler takes a released descriptor slot when the descriptor table
