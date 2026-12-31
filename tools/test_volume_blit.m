@@ -24,13 +24,14 @@ int main(int argc, char **argv) { @autoreleasepool {
     MTLTextureDescriptor *desc = [MTLTextureDescriptor new];
     desc.textureType = MTLTextureType3D; desc.pixelFormat = MTLPixelFormatRGBA8Unorm;
     desc.width = 16; desc.height = 16; desc.depth = 40; desc.mipmapLevelCount = 2;
-    desc.usage = MTLTextureUsageShaderRead; desc.storageMode = MTLStorageModePrivate;
+    desc.usage = MTLTextureUsageShaderRead; desc.storageMode = MTLStorageModeManaged;
     id<MTLTexture> texture = [device newTextureWithDescriptor:desc];
     require(texture != nil, "create volume");
     const NSUInteger row = 256, offset = 256, bytes = offset + row * 8 * 17;
     id<MTLBuffer> input = [device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
     id<MTLBuffer> output = [device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
     require(input && output, "create padded buffers");
+    NSMutableData *cpu = [NSMutableData dataWithLength:bytes];
     for (unsigned frame = 0; frame < 24; frame++) { @autoreleasepool {
         const NSUInteger level = frame % 2, width = 5, height = 3, depth = frame < 16 ? 2 : 17;
         const NSUInteger plane = frame < 8 ? row * 8 : row * height + 4;
@@ -52,6 +53,10 @@ int main(int argc, char **argv) { @autoreleasepool {
         [blit endEncoding]; [command commit]; [command waitUntilCompleted];
         require(command.status == MTLCommandBufferStatusCompleted, "complete chained volume copies");
         const unsigned char *result = output.contents;
+        memset(cpu.mutableBytes, 0xa5, bytes);
+        [texture getBytes:(uint8_t *)cpu.mutableBytes + offset bytesPerRow:row bytesPerImage:readPlane
+            fromRegion:MTLRegionMake3D(1, 2, 1, width, height, depth) mipmapLevel:level slice:0];
+        const unsigned char *readback = cpu.bytes;
         for (NSUInteger i = 0; i < bytes; i++) {
             unsigned char expected = 0xa5;
             if (i >= offset) {
@@ -62,8 +67,14 @@ int main(int argc, char **argv) { @autoreleasepool {
             if (result[i] != expected)
                 fprintf(stderr, "frame %u byte %lu: got %02x expected %02x\n", frame, (unsigned long)i, result[i], expected);
             require(result[i] == expected, "volume pixels and untouched buffer padding");
+            require(readback[i] == expected, "CPU readback matches pixels and preserves padding");
         }
     }}
+    memset(cpu.mutableBytes, 0xa5, bytes);
+    [texture getBytes:cpu.mutableBytes bytesPerRow:row bytesPerImage:row
+        fromRegion:MTLRegionMake3D(1, 1, 19, 1, 1, 2) mipmapLevel:1 slice:0];
+    for (NSUInteger i = 0; i < bytes; ++i)
+        require(((const uint8_t *)cpu.bytes)[i] == 0xa5, "a region crossing the mip depth leaves all CPU bytes untouched");
     puts("PASS: 24 chained volume blits with whole-row and pixel-aligned plane strides");
     return 0;
 }}

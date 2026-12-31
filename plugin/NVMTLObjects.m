@@ -3043,6 +3043,11 @@ static void nvmtl_surface_remark_later(NVMTLTexture *r, uint32_t seed) {
 - (id<MTLTexture>)remoteStorageTexture { return nil; }
 - (id<MTLTexture>)newRemoteTextureViewForDevice:(id<MTLDevice>)d {
     return nil; }
+static NSUInteger nvmtl_texture_slice_count(NVMTLTexture *t) {
+    MTLTextureType type = t.textureType;
+    return type == MTLTextureTypeCube ? 6 : type == MTLTextureTypeCubeArray ? t.arrayLength * 6 : t.arrayLength;
+}
+
 // An app's region, level and slice are 64-bit; the copy path below takes 32-bit. A value that does not fit
 // describes no texture, and narrowing it produces a DIFFERENT region that then passes every bounds check that
 // follows: an origin of 2^32 reads as 0, so the copy lands at the start of the texture instead of being
@@ -3114,7 +3119,7 @@ int nvmtl_y422_blit_refused(id tex, const char *what) {
     [self nvmtlSurfaceIn];
     nvmtl_census("getBytes", (uint32_t)region.size.width, (uint32_t)region.size.height, _surf != NULL);
     if (nvmtl_vk_image_read_region_level_layer(_q, [self nvi], (uint8_t *)bytes, row, (uint32_t)region.origin.x, (uint32_t)region.origin.y,
-                                               (uint32_t)region.size.width, (uint32_t)region.size.height, (uint32_t)level + _baseLevel, _baseSlice))
+                                               (uint32_t)region.size.width, (uint32_t)region.size.height, (uint32_t)level + _baseLevel, _baseSlice, 1, 0))
         nvlog("texture getBytes: readback FAILED");
 }
 - (void)getBytes:(void *)bytes bytesPerRow:(NSUInteger)row bytesPerImage:(NSUInteger)img
@@ -3127,12 +3132,14 @@ int nvmtl_y422_blit_refused(id tex, const char *what) {
         memcpy(bytes, src + _backOff + region.origin.x * _i.bpp, region.size.width * _i.bpp); return; }
     if (level >= [self mipmapLevelCount]) { nvlog("getBytes: mip level %lu — this texture has %lu", (unsigned long)level, (unsigned long)[self mipmapLevelCount]); return; }
     [self nvmtlSurfaceIn];
-    nvk_image *im = [self nvi]; BOOL vol = im->mtl_type == 7; NSUInteger nz = vol ? (region.size.depth ? region.size.depth : 1) : 1;
-    NSUInteger per = img ? img : row * region.size.height; int rc = 0;
-    for (NSUInteger zi = 0; zi < nz && !rc; zi++)
-        rc = nvmtl_vk_image_read_region_level_layer(_q, im, (uint8_t *)bytes + zi * per, row, (uint32_t)region.origin.x, (uint32_t)region.origin.y,
-                                                    (uint32_t)region.size.width, (uint32_t)region.size.height, (uint32_t)level + _baseLevel, (uint32_t)(vol ? region.origin.z + zi : slice + _baseSlice));
-    if (rc) nvlog("texture getBytes:slice: readback FAILED");
+    nvk_image *im = [self nvi];
+    const BOOL vol = im->mtl_type == 7;
+    const NSUInteger layer = vol ? region.origin.z : slice + _baseSlice;
+    if (layer > UINT32_MAX || (!vol && slice >= nvmtl_texture_slice_count(self))) return;
+    if (nvmtl_vk_image_read_region_level_layer(_q, im, bytes, row,
+            (uint32_t)region.origin.x, (uint32_t)region.origin.y, (uint32_t)region.size.width, (uint32_t)region.size.height,
+            (uint32_t)level + _baseLevel, (uint32_t)layer, vol && region.size.depth ? (uint32_t)region.size.depth : 1, img))
+        nvlog("texture getBytes:slice: readback FAILED");
 }
 // CoreAnimation uploads only level 0 of mipmapped client-storage images and samples them trilinear,
 // so the levels nobody wrote need filling; a write to a higher level or generateMipmaps sets _mipsWritten and ends that.
@@ -9546,10 +9553,6 @@ static void nvmtl_compute_dispatch_diagnostics(NVMTLCommandBuffer *cb, NVMTLFunc
 }
 @end
 
-static NSUInteger nvmtl_texture_slice_count(NVMTLTexture *t) {
-    MTLTextureType type = t.textureType;
-    return type == MTLTextureTypeCube ? 6 : type == MTLTextureTypeCubeArray ? t.arrayLength * 6 : t.arrayLength;
-}
 // A private BGR10A2Unorm texture with no ShaderWrite, so it keeps VkFormat 58: Metal's own byte layout. Held by the command
 // buffer until it completes.
 static NVMTLTexture *nvmtl_rb_temp(NVMTLCommandBuffer *cb, id<MTLDevice> dev, NSUInteger w, NSUInteger h)

@@ -2,6 +2,8 @@
 
 - A single-head presentation fault can clear after the GPU completes a suspend/resume cycle, when the previous flip
   no longer owns the head. A GPU that stays stuck while awake still needs separate recovery.
+- Metal batches CPU readback of 3D textures through a shared staging buffer. A readback that crosses the depth of the
+  requested mip is refused before writing any output.
 - The Turing codec addon opens `hev1` HEVC files in VideoToolbox. On a GTX 1660 SUPER, all 72 Main10 frames
   and 48 frames after a cold seek matched FFmpeg's software decode. VP9 8-bit and 10-bit playback and HEVC
   hardware encoding also passed local checks.
