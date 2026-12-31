@@ -46,6 +46,9 @@ vbl_body = lift_body('uint64_t NVRMNVDAFramebuffer::vblPeriodAbs()')
 wait_us_body = lift_body('uint64_t NVRMNVDAFramebuffer::flipWaitUs()')
 prior_body = lift_body('int NVRMNVDAFramebuffer::priorFlipState()')
 blocked_body = lift_body('bool NVRMNVDAFramebuffer::submissionBlocked()')
+resume_body = lift_body('void NVRMNVDAFramebuffer::recoverFlipAfterResume()')
+power_callback = source[source.index('functionName->isEqualTo("NVRMGpuPower")'):]
+assert power_callback.index('} else if (st == 1) {') < power_callback.index('recoverFlipAfterResume();') < power_callback.index('scheduleCall(fGpuWake, 0)')
 safety = (root / 'kexts/NVRMFB/fb/nvrm-fb-safety.h').read_text()
 m0 = safety.index('static inline int nvrmFlipLatchMode')
 latch_mode = safety[m0:safety.index('\n}\n', m0) + 3]   # the shipped rate rule, run as is
@@ -84,6 +87,10 @@ enum { NV_TRUE=1, NV_FALSE=0, NVKMS_KAPI_LAYER_PRIMARY_IDX=0 };
 enum NvKmsFlipResult { NV_KMS_FLIP_RESULT_SUCCESS = 0, NV_KMS_FLIP_RESULT_INVALID_PARAMS, NV_KMS_FLIP_RESULT_IN_PROGRESS };
 struct NVRMFrameTraceSlot { volatile uint64_t flip=0; volatile NvU32 sid=0, writer=0; };
 static void nvrmFrameTraceLatch(NVRMFrameTraceSlot *, unsigned, uint64_t) {}
+static void nvrmFrameTraceCancel(NVRMFrameTraceSlot *slots, unsigned head, uint64_t flip) {
+    assert(slots[head].flip == flip);
+    slots[head].flip = 0;
+}
 #define FBLOG(...) ((void)0)
 #define FBLOGV(...) ((void)0)
 static int64_t gClock = 0;   // nanoseconds, the absolute-time unit here
@@ -138,6 +145,11 @@ struct FB {
     bool submissionBlocked() {
 BLOCKED_BODY
     }
+    void recoverFlipAfterResume() {
+RESUME_BODY
+    }
+    bool fHeadSlept=false, fSurActive=false, fSurBuilding=false;
+    void *fCopyRetiring=nullptr, *fCopyQueued=nullptr;
     bool fCopyAwaitingLatch=false;
     struct Gate { bool held; bool owned() const { return held; } };
     Gate primaryGate() const { return {gateOwned}; }
@@ -305,6 +317,18 @@ int main() {
       assert(f.waitComplete(true, false) == NV_TRUE);
       assert(gFlipLatchWaits == 0); }
     printf("OK\n");
+    { Kms k; k.mode=STUCK; FB f; f.fKms=&k; f.fHeadSlept=true;
+      f.fSubmissionSeen=f.fSubmissionFaulted=f.fFaultRecoverable=true;
+      int front=1, pending=2;
+      f.fFrontSurf=&front; f.fSubmittedSurf=&pending; f.fSubmissionHeads=1u<<f.fHead;
+      f.fCopyAwaitingLatch=true; f.fCopyRetiring=&front; f.fCopyQueued=&pending;
+      f.fNmFrameTraceSlots[f.fHead].flip=5;
+      f.fSurActive=true; f.recoverFlipAfterResume(); assert(f.fSubmissionFaulted);
+      f.fSurActive=false; f.gpuReady=false; f.recoverFlipAfterResume(); assert(f.fSubmissionFaulted);
+      f.gpuReady=true; f.recoverFlipAfterResume();
+      assert(!f.submissionBlocked() && !f.fSubmissionSeen && !f.fFaultRecoverable);
+      assert(f.fFrontSurf==&front && !f.fSubmittedSurf && !f.fSubmissionHeads);
+      assert(!f.fCopyAwaitingLatch && !f.fCopyRetiring && !f.fCopyQueued && !f.fNmFrameTraceSlots[f.fHead].flip); }
     return 0;
 }
 '''
@@ -313,7 +337,8 @@ int main() {
 def build_and_run(region_text):
     src = (fixture.replace('WAIT_REGION', region_text).replace('PRIOR_REGION', prior_region)
            .replace('STATICS', statics).replace('WAITER', body).replace('VBL_BODY', vbl_body)
-           .replace('WAIT_US_BODY', wait_us_body).replace('PRIOR_BODY', prior_body).replace('BLOCKED_BODY', blocked_body).replace('STUCK_LINE', stuck_line).replace('LATCH_MODE', latch_mode))
+           .replace('WAIT_US_BODY', wait_us_body).replace('PRIOR_BODY', prior_body).replace('BLOCKED_BODY', blocked_body)
+           .replace('RESUME_BODY', resume_body).replace('STUCK_LINE', stuck_line).replace('LATCH_MODE', latch_mode))
     with tempfile.TemporaryDirectory() as d:
         cpp = pathlib.Path(d) / 'tc.cpp'; binp = pathlib.Path(d) / 'tc'
         cpp.write_text(src)

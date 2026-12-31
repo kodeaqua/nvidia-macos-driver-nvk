@@ -921,6 +921,7 @@ class NVRMNVDAFramebuffer : public IOFramebuffer {
     bool fSubmissionSeen = false, fSubmissionFaulted = false, fFaultRecoverable = false;
     struct NvKmsKapiSurface *fSubmittedSurf = nullptr;
     bool submissionBlocked();
+    void recoverFlipAfterResume();
     // When the tracked flip was committed, so a flip still pending can be told late (another period will do) from
     // stuck (kFlipStuckUs since its submit, the head is faulted).
     uint64_t fFlipSubmitAbs = 0;
@@ -2910,6 +2911,20 @@ bool NVRMNVDAFramebuffer::submissionBlocked()
     fSubmissionFaulted = fFaultRecoverable = false;
     FBLOG("presentation resumed on head %u: the late flip landed within %llu us of its submit", fHead, (unsigned long long)(ns / 1000));
     return false;
+}
+void NVRMNVDAFramebuffer::recoverFlipAfterResume()
+{
+    if (!fHeadSlept || !fSubmissionFaulted || !fFaultRecoverable || fHead >= 8 ||
+        fSurActive || fSurBuilding || !primaryGate().owned() || !rmGpuReady()) return;
+    const UInt64 flip = __atomic_load_n(&fNmFrameTraceSlots[fHead].flip, __ATOMIC_ACQUIRE);
+    nvrmFrameTraceCancel(fNmFrameTraceSlots, fHead, flip);
+    fSubmissionSeen = fSubmissionFaulted = fFaultRecoverable = false;
+    fSubmittedSurf = nullptr;
+    fSubmissionHeads = 0;
+    fCopyAwaitingLatch = false;
+    fCopyRetiring = nullptr;
+    fCopyQueued = nullptr;
+    FBLOG("head %u: discarded stale flip tracking after GPU resume", fHead);
 }
 NvBool NVRMNVDAFramebuffer::submitConfig(struct NvKmsKapiRequestedModeSetConfig *cfg,
                                             struct NvKmsKapiModeSetReplyConfig *rep, NvBool commit, bool bootstrap,
@@ -6351,6 +6366,13 @@ IOReturn NVRMNVDAFramebuffer::callPlatformFunction(const OSSymbol *functionName,
             fSysSlept = true;                            // the next power-on is a system wake (familyDidWake)
             FBLOG("GPU going to standby: head %u off with it", fHead);
         } else if (st == 1) {
+            {
+                NVRMDisplayGate gate;
+                if (gate.valid()) {
+                    NVRMHeadGate primary(startLock(), primaryGate(), true);
+                    if (primary.valid() && !OSAddAtomic(0, &fStopping)) recoverFlipAfterResume();
+                }
+            }
             if (fPrezeroLock && !OSAddAtomic(0, &fStopping)) {
                 if (prezeroDrain(false)) {
                     IOLockLock(fPrezeroLock);
