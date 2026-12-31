@@ -8,6 +8,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "nvRmApi.h"
+#include "nvos.h"
 #include "ctrl/ctrl0000/ctrl0000gpu.h"
 #include "class/cl0080.h"
 #include "class/cl2080.h"
@@ -40,7 +41,7 @@ int main(int argc, char **argv)
     NvU32 st = nvRmApiAlloc(&rm, hSub, &hRusd, RM_USER_SHARED_DATA, &rp);
     if (st != NV_OK) { fprintf(stderr, "nvmtl-smi: the resource manager refused the shared-data block (0x%x)\n", st); return 3; }
     struct NvRmApiMapping map; memset(&map, 0, sizeof map);
-    st = nvRmApiMapMemory(&rm, hDevice, hRusd, 0, sizeof(NV00DE_SHARED_DATA), false, 0, &map);
+    st = nvRmApiMapMemory(&rm, hDevice, hRusd, 0, sizeof(NV00DE_SHARED_DATA), true, NVOS33_FLAGS_ACCESS_READ_ONLY, &map);
     if (st != NV_OK || !map.address) { fprintf(stderr, "nvmtl-smi: cannot map the shared-data block (0x%x)\n", st); return 3; }
     usleep(1500 * 1000);   /* polling starts at allocation; give it a pass */
     NV00DE_SHARED_DATA snap;
