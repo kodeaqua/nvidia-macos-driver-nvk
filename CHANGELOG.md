@@ -1,5 +1,7 @@
 ## Fork changes after 3.4.2
 
+- Metal refuses direct readback from multisample textures before recording a Vulkan copy. Readback from a resolved
+  texture still works.
 - Metal copies 3D textures to and from buffers with pixel-aligned plane strides, including when the stride is between
   whole rows. Verified padded upload and readback at two mip levels on a GTX 1660 SUPER (`tools/test_volume_blit.m`).
 - Metal skips indexed draws that exceed their index buffer and indirect draws whose argument record is out of bounds or misaligned.

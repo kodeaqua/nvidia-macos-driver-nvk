@@ -102,6 +102,9 @@ int main(int argc, char **argv) { @autoreleasepool {
         [blit copyFromTexture:target sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
             sourceSize:MTLSizeMake(4,4,1) toBuffer:read destinationOffset:0
             destinationBytesPerRow:256 destinationBytesPerImage:1024];
+        [blit copyFromTexture:ms sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
+            sourceSize:MTLSizeMake(4,4,1) toBuffer:read destinationOffset:0
+            destinationBytesPerRow:256 destinationBytesPerImage:1024];
         [blit endEncoding]; [cb commit]; [cb waitUntilCompleted];
         require(cb.status == MTLCommandBufferStatusCompleted, "complete readback");
         unsigned bad = 0;

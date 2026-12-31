@@ -10743,13 +10743,12 @@ static int nvmtl_surfin_ordered_on(void)
     if (on < 0) { const char *e = getenv("NVMTL_SURFIN_ORDERED"); on = !(e && e[0] == '0'); nvlog("ordered surface-in %s (NVMTL_SURFIN_ORDERED=%s)", on ? "on" : "off", e ? e : "unset"); }
     return on;
 }
-// A buffer-to-image copy into a multisample image is not valid Vulkan, and the copy engine raises an error for it that
-// the GPU firmware may not recover from. Metal has no such upload either, so the request is refused and named.
-static int nvmtl_copy_into_multisample(const char *who, const nvk_image *img)
+// Vulkan requires a single-sample image for buffer copies. The copy engine can raise an unrecoverable error otherwise.
+static int nvmtl_buffer_copy_multisample(const char *who, const nvk_image *img)
 {
     if (!img || img->samples <= 1) return 0;
     static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 8) nvlog("%s: %ux%u image has %u samples - a buffer is not copied into a multisample image, refused", who, img->w, img->h, img->samples);
+    if (atomic_fetch_add(&said, 1) < 8) nvlog("%s: %ux%u image has %u samples - buffer copy requires a single-sample image", who, img->w, img->h, img->samples);
     return 1;
 }
 static void nvmtl_record_host_upload(nvk_cmdbuf *cmd, nvk_image *img, const nvk_buffer *host,
@@ -10777,7 +10776,7 @@ static void nvmtl_record_host_upload(nvk_cmdbuf *cmd, nvk_image *img, const nvk_
 
 int nvmtl_vk_image_write_host(nvk_queue *q, nvk_image *img, void *base, size_t row_bytes, size_t bytes, nvk_buffer *cache)
 {
-    if (nvmtl_copy_into_multisample("image_write_host", img)) return -1;
+    if (nvmtl_buffer_copy_multisample("image_write_host", img)) return -1;
     const size_t bpp = img->bpp ? img->bpp : 4;
     size_t at;
     if (img->bw > 1 || img->bh > 1 || nvmtl_host_page_span(&base, &bytes, bpp, row_bytes, img->w, img->h, &at)) return -1;
@@ -10972,7 +10971,7 @@ static int nvmtl_surfin_run_host(nvk_queue *q, const nvmtl_host_upload_item *ite
         const unsigned k = idxs[j];
         hps[j] = NULL; ats[j] = 0;
         nvk_image *img = items[k].img;
-        if (!img || !img->img || nvmtl_copy_into_multisample("image_write_host_batch", img)) continue;
+        if (!img || !img->img || nvmtl_buffer_copy_multisample("image_write_host_batch", img)) continue;
         const size_t bpp = img->bpp ? img->bpp : 4;
         void *base = items[k].base;
         size_t bytes = items[k].bytes;
@@ -11134,7 +11133,7 @@ static int nvmtl_async_surface_upload(void)
 }
 int nvmtl_vk_image_write(nvk_queue *q, nvk_image *img, const void *src, size_t row_bytes)
 {
-    if (nvmtl_copy_into_multisample("image_write", img)) return -1;
+    if (nvmtl_buffer_copy_multisample("image_write", img)) return -1;
     if (nvmtl_async_surface_upload() && img->bw <= 1 && img->bh <= 1 && (img->layers ? img->layers : 1) == 1) {
         g_up_force_async = 1;
         const int rc = nvmtl_vk_image_write_region_level_layer(q, img, src, row_bytes, 0, 0, img->w, img->h, 0, 0);
@@ -11237,6 +11236,7 @@ int nvmtl_vk_copy_buffer(nvk_queue *q, nvk_buffer *src, size_t srcOff, nvk_buffe
 
 int nvmtl_vk_image_read(nvk_queue *q, nvk_image *img, void *dst, size_t row_bytes)
 {
+    if (nvmtl_buffer_copy_multisample("image_read", img)) return -1;
     nvmtl_vk_image_upload_barrier(img);   // a readback must observe a pending async upload: finish it first
     if (g_state != 1 || !img || !img->img) return -1;
     const size_t bpp = img->bpp ? img->bpp : 4;
@@ -11269,6 +11269,7 @@ int nvmtl_vk_image_read(nvk_queue *q, nvk_image *img, void *dst, size_t row_byte
 int nvmtl_vk_image_read_host(nvk_queue *q, nvk_image *img, void *base, size_t row_bytes, size_t bytes, nvk_buffer *cache)
 {
     if (g_state != 1 || !img || !img->img) return -1;
+    if (nvmtl_buffer_copy_multisample("image_read_host", img)) return -1;
     const size_t bpp = img->bpp ? img->bpp : 4;
     size_t at;
     if (img->bw > 1 || img->bh > 1 || nvmtl_host_page_span(&base, &bytes, bpp, row_bytes, img->w, img->h, &at)) return -1;
@@ -12042,7 +12043,7 @@ int nvmtl_vk_image_write_region_level(nvk_queue *q, nvk_image *img, const void *
 int nvmtl_vk_image_write_region_level_layer(nvk_queue *q, nvk_image *img, const void *src, size_t row_bytes,
                                       uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t level, uint32_t layer)
 {
-    if (nvmtl_copy_into_multisample("image_write_region", img)) return -1;
+    if (nvmtl_buffer_copy_multisample("image_write_region", img)) return -1;
     if (layer >= (img->layers ? img->layers : 1)) { nvlog("image_write_region: layer %u — this image has %u", layer, img->layers ? img->layers : 1); return -1; }
     { const uint32_t lw = img->w >> level ? img->w >> level : 1, lh = img->h >> level ? img->h >> level : 1;
       if (!w || !h || x > lw || w > lw - x || y > lh || h > lh - y) { nvlog("image_write_region: %ux%u at (%u,%u) is outside %ux%u (level %u)", w, h, x, y, lw, lh, level); return -1; } }
@@ -12131,6 +12132,7 @@ int nvmtl_vk_image_read_region_level(nvk_queue *q, nvk_image *img, void *dst, si
 int nvmtl_vk_image_read_region_level_layer(nvk_queue *q, nvk_image *img, void *dst, size_t row_bytes,
                                      uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t level, uint32_t layer)
 {
+    if (nvmtl_buffer_copy_multisample("image_read_region", img)) return -1;
     nvmtl_vk_image_upload_barrier(img);   // a readback must observe a pending async upload: finish it first
     if (g_state != 1 || !img || !img->img) return -1;
     if (layer >= (img->layers ? img->layers : 1)) { nvlog("image_read_region: layer %u — this image has %u", layer, img->layers ? img->layers : 1); return -1; }
@@ -13487,7 +13489,7 @@ static int nvmtl_copy_buffer_image(nvk_cmdbuf *c, nvk_image *img, uint32_t x, ui
     // copy and name the texture, so the path that left it without an image can be found from the log.
     const char *who = upload ? "copy_buffer_to_image" : "copy_image_to_buffer";
     if (!nvmtl_copy_has_image(who, img) || !b || !b->buf || off > b->size) return -1;
-    if (upload && nvmtl_copy_into_multisample(who, img)) return -1;
+    if (nvmtl_buffer_copy_multisample(who, img)) return -1;
     if (level >= (img->mips ? img->mips : 1)) { nvlog("%s: level %u — this image has %u", who, level, img->mips ? img->mips : 1); return -1; }
     const uint32_t lw = nvmtl_lvl(img->w, level), lh = nvmtl_lvl(img->h, level);
     if (!w || !h || x > lw || w > lw - x || y > lh || h > lh - y) {

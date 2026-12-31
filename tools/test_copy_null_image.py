@@ -58,7 +58,7 @@ static void check(int ok, const char *name) { checks++; printf("%s %s\n", ok ? "
     ('static inline uint32_t nvmtl_lvl(', True),
     ('static inline uint32_t nvmtl_blocks(', True),
     ('static int nvmtl_copy_has_image(', False),
-    ('static int nvmtl_copy_into_multisample(', False),
+    ('static int nvmtl_buffer_copy_multisample(', False),
     ('static int nvmtl_copy_buffer_image(', False),
     ('int nvmtl_vk_cmd_copy_buffer_to_image_3d(', False),
     ('int nvmtl_vk_cmd_copy_image_to_buffer_3d(', False),
@@ -84,10 +84,12 @@ int main(void) {
     nvk_image ms = good; ms.samples = 4; before = barriers + copies;
     rc = nvmtl_vk_cmd_copy_buffer_to_image_level_layer(&c, &b, 0, 256, &ms, 0, 0, 64, 64, 0, 0);
     check(rc == -1 && barriers + copies == before, "a multisample upload is refused before any barrier or copy reaches Vulkan");
-    check(nvmtl_copy_into_multisample("host upload", &ms) &&
-          !nvmtl_copy_into_multisample("single sample", &good), "the sample-count guard retains ordinary uploads");
+    rc = nvmtl_vk_cmd_copy_image_to_buffer_level_layer(&c, &ms, 0, 0, 64, 64, &b, 0, 256, 0, 0);
+    check(rc == -1 && barriers + copies == before, "a multisample readback is refused before any barrier or copy reaches Vulkan");
+    check(nvmtl_buffer_copy_multisample("host upload", &ms) &&
+          !nvmtl_buffer_copy_multisample("single sample", &good), "the sample-count guard retains ordinary transfers");
     for (int i = 0; i < 40; i++) nvmtl_vk_cmd_copy_buffer_to_image_level_layer(&c, &b, 0, 256, &none, 0, 0, 64, 64, 0, 0);
-    check(logs <= 18, "null-image refusals stay bounded separately from the two multisample refusals");
+    check(logs <= 19, "null-image refusals stay bounded separately from multisample refusals");
     nvk_image volume = good; volume.mtl_type = 7; volume.layers = 2;
     before = barriers + copies;
     b.size = 139;
