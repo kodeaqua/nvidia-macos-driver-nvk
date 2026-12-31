@@ -13567,7 +13567,7 @@ static int nvmtl_copy_buffer_image(nvk_cmdbuf *c, nvk_image *img, uint32_t x, ui
     if (level >= (img->mips ? img->mips : 1)) { nvlog("%s: level %u — this image has %u", who, level, img->mips ? img->mips : 1); return -1; }
     const uint32_t lw = nvmtl_lvl(img->w, level), lh = nvmtl_lvl(img->h, level);
     if (!w || !h || x > lw || w > lw - x || y > lh || h > lh - y) {
-        nvlog("%s: out of bounds (level %u is %ux%u)", who, lw, lh);
+        nvlog("%s: out of bounds (level %u is %ux%u)", who, level, lw, lh);
         return -1;
     }
 
