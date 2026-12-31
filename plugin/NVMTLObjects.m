@@ -7189,6 +7189,7 @@ static NVMTLBuffer *nvmtl_icb_scratch(uint32_t slots) {
                   indexBuffer:(id<MTLBuffer>)ib indexBufferOffset:(NSUInteger)off
                 instanceCount:(NSUInteger)instances baseVertex:(NSInteger)baseVertex baseInstance:(NSUInteger)baseInstance {
     if (!_begun) { nvlog("drawIndexedPrimitives with no pipeline set"); return; }
+    if (count > UINT32_MAX) { nvlog("drawIndexedPrimitives: index count exceeds 32 bits"); return; }
     NVMTLBuffer *b = (NVMTLBuffer *)ib;
     if (!b) { nvlog("drawIndexedPrimitives with no index buffer"); return; }
     nvmtl_retain_resource(_cb, b);
