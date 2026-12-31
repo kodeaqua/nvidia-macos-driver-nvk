@@ -36,7 +36,49 @@ static inline void rusd_snapshot(const NV00DE_SHARED_DATA *src, NV00DE_SHARED_DA
     RUSD_CAPTURE(perfDevUtil);
     RUSD_CAPTURE(clkThrottleInfo);
     RUSD_CAPTURE(fanCoolerStatus);
+    RUSD_CAPTURE(pmaMemoryInfo);
 #undef RUSD_CAPTURE
+}
+
+static inline void rusd_json_number(FILE *out, const char *name, int available, double value, int decimals)
+{
+    fprintf(out, ",\"%s\":", name);
+    if (available) fprintf(out, "%.*f", decimals, value);
+    else fputs("null", out);
+}
+
+static inline void rusd_format_json(const NV00DE_SHARED_DATA *d, FILE *out, unsigned long gpu, int flip_timeouts)
+{
+    fprintf(out, "{\"gpu_index\":%lu", gpu);
+#define RUSD_JSON(name, field, value, decimals) \
+    rusd_json_number(out, name, rusd_ok(d->field.lastModifiedTimestamp), value, decimals)
+    const RUSD_TEMPERATURE *t = &d->temperatures[RUSD_TEMPERATURE_TYPE_GPU];
+    rusd_json_number(out, "temperature_c", rusd_ok(t->lastModifiedTimestamp), t->temperature / 256.0, 3);
+    RUSD_JSON("power_w", instPowerUsage, d->instPowerUsage.info.instGpuPower / 1000.0, 3);
+    RUSD_JSON("power_limit_requested_w", powerLimitGpu, d->powerLimitGpu.info.requestedmW / 1000.0, 3);
+    RUSD_JSON("power_limit_enforced_w", powerLimitGpu, d->powerLimitGpu.info.enforcedmW / 1000.0, 3);
+    static const char *clocks[] = { "clock_mhz_graphics", "clock_mhz_memory", "clock_mhz_video", "clock_mhz_sm" };
+    for (unsigned i = 0; i < sizeof clocks / sizeof clocks[0]; ++i)
+        RUSD_JSON(clocks[i], clkPublicDomainInfos, d->clkPublicDomainInfos.info[i].actualClkKHz / 1000.0, 3);
+    RUSD_JSON("pstate", perfCurrentPstate, d->perfCurrentPstate.currentPstate, 0);
+    RUSD_JSON("util_gpu_pct", perfDevUtil, d->perfDevUtil.info.gpuPercentBusy, 0);
+    RUSD_JSON("util_memory_pct", perfDevUtil, d->perfDevUtil.info.memoryPercentBusy, 0);
+    RUSD_JSON("util_nvenc_pct", perfDevUtil, d->perfDevUtil.info.engUtil[RUSD_ENG_UTILIZATION_VID_ENG_NVENC].clkPercentBusy, 0);
+    RUSD_JSON("util_nvdec_pct", perfDevUtil, d->perfDevUtil.info.engUtil[RUSD_ENG_UTILIZATION_VID_ENG_NVDEC].clkPercentBusy, 0);
+    RUSD_JSON("throttle_reasons", clkThrottleInfo, d->clkThrottleInfo.reasonMask, 0);
+    RUSD_JSON("fan_rpm", fanCoolerStatus, d->fanCoolerStatus.info.rpmCurr[0], 0);
+#undef RUSD_JSON
+    const RUSD_PMA_MEMORY_INFO *memory = &d->pmaMemoryInfo;
+    if (rusd_ok(memory->lastModifiedTimestamp) && memory->totalPmaMemory &&
+        memory->freePmaMemory <= memory->totalPmaMemory) {
+        fprintf(out, ",\"vram_total_bytes\":%llu,\"vram_used_bytes\":%llu",
+                (unsigned long long)memory->totalPmaMemory,
+                (unsigned long long)(memory->totalPmaMemory - memory->freePmaMemory));
+    } else {
+        fputs(",\"vram_total_bytes\":null,\"vram_used_bytes\":null", out);
+    }
+    rusd_json_number(out, "system_flip_latch_timeouts", flip_timeouts >= 0, flip_timeouts, 0);
+    fputs("}\n", out);
 }
 
 static inline void rusd_format(const NV00DE_SHARED_DATA *d, FILE *f)

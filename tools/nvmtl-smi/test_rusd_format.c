@@ -28,6 +28,9 @@ int main(void)
     d.instPowerUsage.lastModifiedTimestamp = RUSD_SEQ_START | 1;
     d.fanCoolerStatus.lastModifiedTimestamp = RUSD_TIMESTAMP_WRITE_IN_PROGRESS;
     d.clkPublicDomainInfos.lastModifiedTimestamp = RUSD_SEQ_START + 2;
+    d.pmaMemoryInfo.lastModifiedTimestamp = RUSD_SEQ_START + 4;
+    d.pmaMemoryInfo.totalPmaMemory = 6ull << 30;
+    d.pmaMemoryInfo.freePmaMemory = 5ull << 30;
     NV00DE_SHARED_DATA snapshot = {0};
     rusd_snapshot(&d, &snapshot);
     memset(buf, 0, sizeof buf); f = fmemopen(buf, sizeof buf, "w"); rusd_format(&d, f); fclose(f);
@@ -38,5 +41,17 @@ int main(void)
         snapshot.temperatures[RUSD_TEMPERATURE_TYPE_GPU].temperature == 52 * 256 + 128 &&
         snapshot.clkPublicDomainInfos.lastModifiedTimestamp == RUSD_SEQ_START + 2 &&
         snapshot.clkPublicDomainInfos.info[0].actualClkKHz == 1815000);
+    memset(buf, 0, sizeof buf);
+    f = fmemopen(buf, sizeof buf, "w"); rusd_format_json(&snapshot, f, 2, -1); fclose(f);
+    arm("JSON represents available and unavailable counters", strstr(buf, "{\"gpu_index\":2,") &&
+        strstr(buf, "\"clock_mhz_graphics\":1815.000") && strstr(buf, "\"power_w\":null") &&
+        strstr(buf, "\"system_flip_latch_timeouts\":null"));
+    arm("JSON reports VRAM capacity and usage in bytes", strstr(buf, "\"vram_total_bytes\":6442450944") &&
+        strstr(buf, "\"vram_used_bytes\":1073741824"));
+    snapshot.pmaMemoryInfo.freePmaMemory = snapshot.pmaMemoryInfo.totalPmaMemory + 1;
+    memset(buf, 0, sizeof buf);
+    f = fmemopen(buf, sizeof buf, "w"); rusd_format_json(&snapshot, f, 0, 8); fclose(f);
+    arm("JSON rejects inconsistent VRAM data", strstr(buf, "\"vram_used_bytes\":null") &&
+        strstr(buf, "\"system_flip_latch_timeouts\":8"));
     printf("%d failed\n", fails); return fails != 0;
 }

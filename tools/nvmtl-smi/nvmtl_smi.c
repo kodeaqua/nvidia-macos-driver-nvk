@@ -1,7 +1,7 @@
 /* nvmtl-smi: a read-only report of the GPU's temperature, power, clocks, pstate, utilisation, throttle reasons and fan,
  * from NVIDIA's user-shared-data block (class 0xde, polled by the resource manager). Our own code on the public class
  * header; it reaches RM the way NVK does (the nvrm_xnu and nvRmApi layers), and only reads.
- * build: build.sh <patched Mesa tree>   run: nvmtl-smi [--loop] [gpu index]
+ * build: build.sh <patched Mesa tree>   run: nvmtl-smi [--json] [--loop] [gpu index]
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,10 +16,18 @@
 #include "rusd_format.h"
 #include "tgp_format.h"
 
-static void report(const NV00DE_SHARED_DATA *data)
+static void report(const NV00DE_SHARED_DATA *data, unsigned long gpu, int json)
 {
-    NV00DE_SHARED_DATA snap;
+    NV00DE_SHARED_DATA snap = {0};
     rusd_snapshot(data, &snap);
+    if (json) {
+        int timeouts;
+        size_t size = sizeof timeouts;
+        if (sysctlbyname("debug.nvrmfb_flip_latch_timeouts", &timeouts, &size, NULL, 0) || size != sizeof timeouts)
+            timeouts = -1;
+        rusd_format_json(&snap, stdout, gpu, timeouts);
+        return;
+    }
     rusd_format(&snap, stdout);
     /* the notebook power budget manager (boot-arg nvrmtgp=1) publishes its state as sysctls */
     struct tgp_view tv; memset(&tv, 0, sizeof tv);
@@ -36,13 +44,18 @@ static void report(const NV00DE_SHARED_DATA *data)
 
 int main(int argc, char **argv)
 {
-    const int loop = argc > 1 && strcmp(argv[1], "--loop") == 0;
-    const int gpu_arg = 1 + loop;
+    int loop = 0, json = 0, gpu_arg = 1;
+    while (gpu_arg < argc) {
+        if (!strcmp(argv[gpu_arg], "--loop")) loop = 1;
+        else if (!strcmp(argv[gpu_arg], "--json")) json = 1;
+        else break;
+        ++gpu_arg;
+    }
     const char *index = argc > gpu_arg ? argv[gpu_arg] : "0";
     unsigned long want = strtoul(index, NULL, 10);
     if (argc > gpu_arg + 1 || !*index || index[strspn(index, "0123456789")] ||
         want >= NV0000_CTRL_GPU_MAX_ATTACHED_GPUS) {
-        fprintf(stderr, "usage: nvmtl-smi [--loop] [gpu index]\n");
+        fprintf(stderr, "usage: nvmtl-smi [--json] [--loop] [gpu index]\n");
         return 2;
     }
     struct NvRmApi rm; memset(&rm, 0, sizeof rm);
@@ -71,8 +84,8 @@ int main(int argc, char **argv)
     if (st != NV_OK || !map.address) { fprintf(stderr, "nvmtl-smi: cannot map the shared-data block (0x%x)\n", st); return 3; }
     usleep(1500 * 1000);   /* polling starts at allocation; give it a pass */
     for (;;) {
-        report(map.address);
-        if (loop) putchar('\n');
+        report(map.address, want, json);
+        if (loop && !json) putchar('\n');
         if (fflush(stdout) == EOF) return 1;
         if (!loop) return 0;
         sleep(1);
