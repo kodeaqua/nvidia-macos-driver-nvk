@@ -8212,8 +8212,18 @@ static void nvmtl_igw_report(const nvk_cmdbuf *c, FILE *f)
     }
     if (!shown) nvmtl_fx_emit_both(f, "fault context: indirect grid witness: the dying command buffer had no indirect dispatch");
 }
+static int nvmtl_buffer_range_ok(const nvk_buffer *b, size_t offset, size_t alignment, size_t bytes)
+{
+    if (b && b->buf && offset % alignment == 0 && offset <= b->size && bytes <= b->size - offset) return 1;
+    static unsigned told;
+    if (!__atomic_exchange_n(&told, 1, __ATOMIC_RELAXED))
+        nvlog("GPU command: invalid buffer range (offset %zu, bytes %zu, buffer size %zu, alignment %zu)", offset,
+              bytes, b ? b->size : 0, alignment);
+    return 0;
+}
 void nvmtl_vk_cmd_dispatch_indirect_tg(nvk_cmdbuf *c, nvk_pipeline *p, nvk_buffer *b, size_t off, const uint32_t tgIn[3])
 {
+    if (!nvmtl_buffer_range_ok(b, off, 4, sizeof(VkDispatchIndirectCommand))) { c->skipped++; return; }
     c->host_copy_untracked = 1;
     uint32_t tg[3], g[3] = { 0, 0, 0 };
     for (int d = 0; d < 3; d++) { if (!tgIn[d]) return; tg[d] = tgIn[d]; }
@@ -9405,21 +9415,12 @@ void nvmtl_vk_cmd_set_cull(nvk_cmdbuf *c, int mode)
     pvkCmdSetFrontFace(c->cb, front);
     c->dyn_cull = cull; c->dyn_front = front; c->dyn_valid |= NVMTL_DYN_CULL;
 }
-static int nvmtl_draw_buffer_range(const nvk_buffer *b, size_t offset, size_t alignment, size_t bytes)
-{
-    if (b && b->buf && offset % alignment == 0 && offset <= b->size && bytes <= b->size - offset) return 1;
-    static unsigned told;
-    if (!__atomic_exchange_n(&told, 1, __ATOMIC_RELAXED))
-        nvlog("draw: invalid buffer range (offset %zu, bytes %zu, buffer size %zu, alignment %zu)", offset,
-              bytes, b ? b->size : 0, alignment);
-    return 0;
-}
 // An index offset past the end used to underflow NVK's whole-size bind (1.13 crash report).
 // NVK requires the remaining range to fit in 32 bits.
 static int nvmtl_index_range_ok(const nvk_buffer *idx, size_t offset, int is32, uint32_t count)
 {
     const size_t index_size = is32 ? 4 : 2;
-    return nvmtl_draw_buffer_range(idx, offset, index_size, (size_t)count * index_size) &&
+    return nvmtl_buffer_range_ok(idx, offset, index_size, (size_t)count * index_size) &&
            idx->size - offset <= UINT32_MAX;
 }
 // The index binding is command-buffer state, kept across pipelines and render passes; Metal passes it with every draw.
@@ -12191,7 +12192,7 @@ int nvmtl_vk_copy_image_to_buffer_layer(nvk_queue *q, nvk_image *img, uint32_t x
 
 int nvmtl_vk_cmd_draw_indirect(nvk_cmdbuf *c, nvk_buffer *b, size_t off)
 {
-    if (c->nobind || !nvmtl_draw_buffer_range(b, off, 4, sizeof(VkDrawIndirectCommand))) return 0;
+    if (c->nobind || !nvmtl_buffer_range_ok(b, off, 4, sizeof(VkDrawIndirectCommand))) return 0;
     NVMTL_SEMU_DRAW(c, pvkCmdDrawIndirect(c->cb, (VkBuffer)b->buf, off, 1, 0));
     return 1;
 }
@@ -12199,7 +12200,7 @@ int nvmtl_vk_cmd_draw_patches(nvk_cmdbuf *c, const nvk_pipeline *p, uint64_t fac
                               uint32_t start, uint32_t count, uint32_t instances, uint32_t baseInstance, nvk_buffer *ind, size_t indoff)
 {
     if (c->nobind) return 0;
-    if (ind && !nvmtl_draw_buffer_range(ind, indoff, 4, sizeof(VkDrawIndirectCommand))) return -1;
+    if (ind && !nvmtl_buffer_range_ok(ind, indoff, 4, sizeof(VkDrawIndirectCommand))) return -1;
     if (!p || !p->tess || !fac) return -1;
     struct { uint64_t fac, cpx, pix; uint32_t istride; float scale; uint64_t vb[NVMTL_TESS_NVB]; } pc;
     _Static_assert(sizeof pc == NVMTL_TESS_PC_BYTES, "the TESC's push-constant block is 96 bytes, offsets 0/8/16/24/28/32");
@@ -12227,7 +12228,7 @@ int nvmtl_vk_cmd_draw_patches(nvk_cmdbuf *c, const nvk_pipeline *p, uint64_t fac
 int nvmtl_vk_cmd_draw_indexed_indirect(nvk_cmdbuf *c, nvk_buffer *idx, size_t idxOff, int is32, nvk_buffer *b, size_t off)
 {
     if (!nvmtl_index_range_ok(idx, idxOff, is32, 1) ||
-        !nvmtl_draw_buffer_range(b, off, 4, sizeof(VkDrawIndexedIndirectCommand))) return 0;
+        !nvmtl_buffer_range_ok(b, off, 4, sizeof(VkDrawIndexedIndirectCommand))) return 0;
     nvmtl_bind_index(c, idx, idxOff, is32);
     if (c->nobind) return 0;
     NVMTL_SEMU_DRAW(c, pvkCmdDrawIndexedIndirect(c->cb, (VkBuffer)b->buf, off, 1, 0));
@@ -12235,6 +12236,7 @@ int nvmtl_vk_cmd_draw_indexed_indirect(nvk_cmdbuf *c, nvk_buffer *idx, size_t id
 }
 void nvmtl_vk_cmd_dispatch_indirect(nvk_cmdbuf *c, nvk_pipeline *p, nvk_buffer *b, size_t off)
 {
+    if (!nvmtl_buffer_range_ok(b, off, 4, sizeof(VkDispatchIndirectCommand))) { c->skipped++; return; }
     c->host_copy_untracked = 1;
     nvmtl_bind_compute_pipeline(c, (VkPipeline)p->pipe);
     if (c->nobind) return;

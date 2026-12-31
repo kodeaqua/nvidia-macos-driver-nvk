@@ -22,6 +22,7 @@ def function(start):
         j += 1
     return source[i:j]
 dispatch = '\n'.join(function(name) for name in (
+    'static int nvmtl_buffer_range_ok(',
     'void nvmtl_vk_get_host_copy_bindings(', 'void nvmtl_vk_note_host_copy_binding(',
     'int nvmtl_vk_cmd_dispatch_threads(', 'void nvmtl_vk_cmd_dispatch_indirect_tg(',
     'void nvmtl_vk_cmd_dispatch(', 'void nvmtl_vk_cmd_dispatch_indirect(',
@@ -181,6 +182,14 @@ int main(void) {
     nvmtl_vk_cmd_dispatch_indirect_tg(&c,&p,&buffer,0,tg); assert(pipeline_calls==pipelines+2 && set_calls==n);
     nvmtl_vk_cmd_dispatch(&c,&p,1,1,1); assert(pipeline_calls==pipelines+2 && set_calls==n);
     nvmtl_vk_cmd_dispatch_indirect(&c,&p,&buffer,0); assert(pipeline_calls==pipelines+2);
+    unsigned prior_dispatches=dispatch_calls, prior_skipped=c.skipped;
+    nvmtl_vk_cmd_dispatch_indirect_tg(&c,&p,&buffer,buffer.size-12,tg);
+    assert(dispatch_calls==prior_dispatches+1);
+    nvmtl_vk_cmd_dispatch_indirect_tg(&c,&p,&buffer,buffer.size-8,tg);
+    nvmtl_vk_cmd_dispatch_indirect_tg(&c,&p,&buffer,1,tg);
+    nvmtl_vk_cmd_dispatch_indirect(&c,&p,&buffer,buffer.size-8);
+    assert(dispatch_calls==prior_dispatches+1 && c.skipped==prior_skipped+3);
+    assert(pipeline_calls==pipelines+2 && set_calls==n);
     assert(nvmtl_vk_cmd_sum_occlusion(&c,&buffer,0,2,&buffer,16)==0);
     assert(bound_pipeline==g_visibility_sum_pipeline && barrier_calls==2);
     nvmtl_vk_cmd_dispatch_threads(&c,&p,threads,tg); assert(bound_pipeline==(VkPipeline)50 && pipeline_calls==pipelines+4);
