@@ -19,7 +19,7 @@
 static void report(const NV00DE_SHARED_DATA *data)
 {
     NV00DE_SHARED_DATA snap;
-    memcpy(&snap, data, sizeof snap);
+    rusd_snapshot(data, &snap);
     rusd_format(&snap, stdout);
     /* the notebook power budget manager (boot-arg nvrmtgp=1) publishes its state as sysctls */
     struct tgp_view tv; memset(&tv, 0, sizeof tv);

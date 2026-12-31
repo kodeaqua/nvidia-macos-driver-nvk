@@ -25,8 +25,18 @@ int main(void)
     arm("requested and enforced limits are both shown", strstr(buf, "requested 80.0 enforced 80.0") != 0);
     arm("graphics clock kHz is printed in MHz", strstr(buf, "clock_mhz_graphics 1815") != 0);
     arm("pstate, utilisation, throttle mask and fan are printed", strstr(buf, "pstate P8") && strstr(buf, "util_gpu_pct 37") && strstr(buf, "throttle_reasons 0x4") && strstr(buf, "fan_rpm 2100"));
-    d.instPowerUsage.lastModifiedTimestamp = RUSD_TIMESTAMP_WRITE_IN_PROGRESS;
+    d.instPowerUsage.lastModifiedTimestamp = RUSD_SEQ_START | 1;
+    d.fanCoolerStatus.lastModifiedTimestamp = RUSD_TIMESTAMP_WRITE_IN_PROGRESS;
+    d.clkPublicDomainInfos.lastModifiedTimestamp = RUSD_SEQ_START + 2;
+    NV00DE_SHARED_DATA snapshot = {0};
+    rusd_snapshot(&d, &snapshot);
     memset(buf, 0, sizeof buf); f = fmemopen(buf, sizeof buf, "w"); rusd_format(&d, f); fclose(f);
-    arm("a field being written is n/a, not a torn number", strstr(buf, "power_w n/a") != 0);
+    arm("a field with an odd sequence is unavailable", strstr(buf, "power_w n/a") != 0);
+    arm("snapshot rejects both write markers", !snapshot.instPowerUsage.lastModifiedTimestamp &&
+        !snapshot.fanCoolerStatus.lastModifiedTimestamp);
+    arm("snapshot keeps stable timestamps and sequence numbers",
+        snapshot.temperatures[RUSD_TEMPERATURE_TYPE_GPU].temperature == 52 * 256 + 128 &&
+        snapshot.clkPublicDomainInfos.lastModifiedTimestamp == RUSD_SEQ_START + 2 &&
+        snapshot.clkPublicDomainInfos.info[0].actualClkKHz == 1815000);
     printf("%d failed\n", fails); return fails != 0;
 }

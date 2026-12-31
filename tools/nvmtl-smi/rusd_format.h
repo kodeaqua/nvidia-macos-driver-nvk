@@ -1,10 +1,43 @@
-/* Formats NVIDIA's user-shared-data block (class 0xde, public cl00de.h) as text. Pure: the caller hands it a snapshot.
+/* Reads and formats NVIDIA's user-shared-data block (class 0xde, public cl00de.h).
  * A field whose timestamp is invalid or mid-write prints "n/a" instead of a stale number. */
 #pragma once
 #include <stdio.h>
+#include <string.h>
 #include "class/cl00de.h"
 
-static inline int rusd_ok(NvU64 ts) { return ts != RUSD_TIMESTAMP_INVALID && ts != RUSD_TIMESTAMP_WRITE_IN_PROGRESS; }
+static inline int rusd_ok(NvU64 ts) { return RUSD_SEQ_DATA_VALID(ts); }
+
+static inline void rusd_read_field(const void *src, const volatile NvU64 *timestamp,
+                                   void *dst, volatile NvU64 *copied_timestamp, size_t size)
+{
+    for (unsigned attempt = 0; attempt < 10; ++attempt) {
+        const NvU64 before = __atomic_load_n(timestamp, __ATOMIC_ACQUIRE);
+        if (before == RUSD_TIMESTAMP_INVALID) break;
+        if (!rusd_ok(before)) continue;
+        memcpy(dst, src, size);
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (before == __atomic_load_n(timestamp, __ATOMIC_RELAXED)) {
+            *copied_timestamp = before;
+            return;
+        }
+    }
+    *copied_timestamp = RUSD_TIMESTAMP_INVALID;
+}
+
+static inline void rusd_snapshot(const NV00DE_SHARED_DATA *src, NV00DE_SHARED_DATA *dst)
+{
+#define RUSD_CAPTURE(field) rusd_read_field(&src->field, &src->field.lastModifiedTimestamp, \
+                                           &dst->field, &dst->field.lastModifiedTimestamp, sizeof dst->field)
+    RUSD_CAPTURE(temperatures[RUSD_TEMPERATURE_TYPE_GPU]);
+    RUSD_CAPTURE(instPowerUsage);
+    RUSD_CAPTURE(powerLimitGpu);
+    RUSD_CAPTURE(clkPublicDomainInfos);
+    RUSD_CAPTURE(perfCurrentPstate);
+    RUSD_CAPTURE(perfDevUtil);
+    RUSD_CAPTURE(clkThrottleInfo);
+    RUSD_CAPTURE(fanCoolerStatus);
+#undef RUSD_CAPTURE
+}
 
 static inline void rusd_format(const NV00DE_SHARED_DATA *d, FILE *f)
 {
