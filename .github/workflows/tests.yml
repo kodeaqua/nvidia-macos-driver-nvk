@@ -57,7 +57,7 @@ jobs:
             test_air_analysis_cache.py test_nvk_bvh_loads.py test_windowserver_caches.py \
             test_surface_publication.py test_surface_pending_lifetime.py \
             test_surface_import_reuse.py test_surface_host_span.py \
-            test_surface_alloc_bound.py test_render_sampler_cache.py test_draw_buffer_range.py \
+            test_surface_alloc_bound.py test_render_sampler_cache.py test_draw_buffer_range.py test_fetch_disjoint.py \
             test_intel_panel_bridge.py test_intel_panel_install.py \
             test_webkit_fixup_efi.py test_optional_webkit_install.py \
             test_native_gld_install.py test_uninstall_kext_paths.py \

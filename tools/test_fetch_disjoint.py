@@ -71,6 +71,9 @@ int main(void) {
     assert(runs_of(2) == 2);
     set((uint16_t[]){ 0,1,2,2,4,0 }, 6);
     assert(runs_of(2) == 2);
+    set((uint16_t[]){ 0,0,1,0,1,2,1,1,2,0,1,2,2,2,3 }, 15);
+    assert(runs_of(5) == 2 && run[0] == 3 && run[1] == 2);
+    check_exclusive(2, 5);
 
     set((uint16_t[]){ 0,1,2 }, 3);
     nvmtl_fetch_geometry g = geometry();

@@ -54,7 +54,6 @@ static inline int nvmtl_fetch_tri_empty(const nvmtl_fetch_tri *t)
 
 static inline int nvmtl_fetch_tris_disjoint(const nvmtl_fetch_tri *a, const nvmtl_fetch_tri *b)
 {
-    if (nvmtl_fetch_tri_empty(a) || nvmtl_fetch_tri_empty(b)) return 1;
     for (int i = 0; i < 2; i++) if (a->hi[i] <= b->lo[i] || b->hi[i] <= a->lo[i]) return 1;
     return a->missing_corner >= 0 && b->missing_corner == 3 - a->missing_corner &&
            !memcmp(a->lo, b->lo, sizeof a->lo) && !memcmp(a->hi, b->hi, sizeof a->hi);
@@ -66,7 +65,7 @@ static inline uint32_t nvmtl_fetch_runs(const nvmtl_fetch_geometry *g, int is32,
     nvmtl_fetch_tri t[NVMTL_FETCH_DISJOINT_MAX];
     if (!g->vertices || !g->indices || !tris || tris > NVMTL_FETCH_DISJOINT_MAX ||
         g->index_bytes / (is32 ? 4 : 2) < (size_t)tris * 3 || !nvmtl_fetch_axis_aligned(g)) return 0;
-    uint32_t runs = 0, first = 0;
+    uint32_t runs = 0, first = 0, occupied = 0;
     for (uint32_t i = 0; i < tris; i++) {
         int64_t vertex[3];
         for (uint32_t v = 0; v < 3; v++) {
@@ -74,9 +73,17 @@ static inline uint32_t nvmtl_fetch_runs(const nvmtl_fetch_geometry *g, int is32,
             memcpy(&index, g->indices + (size_t)(i * 3 + v) * (is32 ? 4 : 2), is32 ? 4 : 2);
             vertex[v] = (int64_t)index + base_vertex;
         }
-        if (!nvmtl_fetch_tri_load(g, vertex, &t[i])) return 0;
-        for (uint32_t j = first; j < i; j++)
-            if (!nvmtl_fetch_tris_disjoint(&t[j], &t[i])) { run[runs++] = (uint16_t)(i - first); first = i; break; }
+        nvmtl_fetch_tri tri;
+        if (!nvmtl_fetch_tri_load(g, vertex, &tri)) return 0;
+        if (nvmtl_fetch_tri_empty(&tri)) continue;
+        for (uint32_t j = 0; j < occupied; j++) {
+            if (nvmtl_fetch_tris_disjoint(&t[j], &tri)) continue;
+            run[runs++] = (uint16_t)(i - first);
+            first = i;
+            occupied = 0;
+            break;
+        }
+        t[occupied++] = tri;
     }
     run[runs++] = (uint16_t)(tris - first);
     return runs;

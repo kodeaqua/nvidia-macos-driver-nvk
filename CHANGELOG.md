@@ -1,6 +1,8 @@
 ## Fork changes after 3.4.2
 
 - Metal skips indexed draws that exceed their index buffer and indirect draws whose argument record is out of bounds or misaligned.
+- Core Animation's framebuffer fetch planner skips overlap comparisons for zero-area triangles. A CPU benchmark of one
+  million flattened nine-part shapes took 352 ms before and 170 ms after, with the same triangle grouping.
 - Circles, rounded corners and other small shapes that Core Animation draws on a canvas take about a quarter of the GPU time.
   These shaders read the picture they draw into, so the plugin made the GPU wait between every two triangles, up to 18 times
   for one dot. It now reads the triangle positions and waits only where triangles overlap. On a GTX 1660 SUPER, 1,700 dots
