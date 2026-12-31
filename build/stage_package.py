@@ -253,7 +253,7 @@ def validate_video_runtime(root, *, inherited=False):
             "codec runtime source/dependencies do not match this checkout")
     require(fields.get("overlay_sha256") == digest(REPO / "video" / pin["overlay"]), "codec source overlay mismatch")
     require(fields.get("target") == {"os": "macos", "arch": "x86_64", "minimum_macos": "15.0"}, "incompatible codec platform")
-    require(fields.get("turing_defaults") == {"additional_decoders": ["vp08", "vp09"], "replace_stock_encoders": False, "av1": False},
+    require(fields.get("turing_defaults") == {"additional_decoders": ["vp08", "vp09", "hev1"], "replace_stock_encoders": False, "av1": False},
             "incompatible Turing codec selection")
     require(fields.get("installation") == {"library": "/" + VIDEO_ADDON.as_posix(),
                                           "records": "/" + VIDEO_RECORDS.as_posix()}, "unexpected codec installation paths")

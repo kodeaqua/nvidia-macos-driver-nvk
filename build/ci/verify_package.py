@@ -15,7 +15,6 @@ MACHO = b'\xcf\xfa\xed\xfe'
 INHERITED = (
     'Library/GPUBundles/NVMTLDriver.bundle/Contents/MacOS/air-runtime/libLLVM.dylib',
     'Library/GPUBundles/NVMTLDriver.bundle/Contents/MacOS/air-runtime/libzstd.1.dylib',
-    'Library/GPUBundles/NVMTLDriver.bundle/Contents/MacOS/libnvencvt.dylib',
     'Library/GPUBundles/NVMTLDriver.bundle/Contents/MacOS/nvmtl-air-dis',
     'Library/GPUBundles/nvmtl/libvulkan.1.4.362.dylib',
     'Library/GPUBundles/nvmtl/wine/dxvk/x64/d3d11.dll',
@@ -56,6 +55,7 @@ def verify(root, base, version):
     integrity.verify_manifest(root)
     integrity.validate_native_gld(root)
     integrity.validate_modeset_abi(root)
+    integrity.validate_video_runtime(root, inherited=True)
     require = integrity.require
     require((root / 'VERSION').read_text() == version + '\n', 'unexpected VERSION')
     identity = json.loads((root / 'PACKAGE-IDENTITY.json').read_text())

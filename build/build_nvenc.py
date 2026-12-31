@@ -148,7 +148,7 @@ def build(source, output, fetch=False):
                                    'records': '/Library/GPUBundles/nvmtl/video'},
                   'compiler': run('xcrun', 'clang', '--version').splitlines()[0],
                   'sdk': run('xcrun', '--sdk', 'macosx', '--show-sdk-version').strip(),
-                  'turing_defaults': {'additional_decoders': ['vp08', 'vp09'], 'replace_stock_encoders': False, 'av1': False},
+                  'turing_defaults': {'additional_decoders': ['vp08', 'vp09', 'hev1'], 'replace_stock_encoders': False, 'av1': False},
                   'files': {p.relative_to(work).as_posix(): sha(p) for p in sorted(work.rglob('*')) if p.is_file()}}
         (work / 'NVENC-BUILD.json').write_text(json.dumps(record, indent=2) + '\n')
         output_log = output.parent / (output.name + '.build.log')

@@ -39,6 +39,7 @@ python3 "$ROOT/build/stage_package.py" "$WORK/prepared/pkgroot" "$WORK/staged/pk
   --plugin "$IN/userland/plugin/NVMTLDriver" --translator "$IN/userland/translator/libnvmtl_translate.dylib" \
   --nvrm "$IN/kernel/nvrm/NVRM.kext" --framebuffer "$IN/kernel/fb/NVRMFB.kext" --agdc "$IN/kernel/agdc/NVRMAGDC.kext" \
   --accel-15 "$IN/kernel/accel/15/NVAccel.kext" --accel-26 "$IN/kernel/accel/26/NVAccel.kext" \
+  --video-runtime "$IN/userland/video" \
   --minecraft-runtime "$WORK/minecraft" --wine-runtime "$WORK/wine-provider"
 OGKM=$WORK/nvidia-620 python3 "$ROOT/build/package_zink.py" --base "$WORK/staged/pkgroot" --zink "$ZINK" \
   --stage "$WORK/final/pkgroot" --archive "$ASSETS/$NAME.tar.gz" --build-records "$RECORDS/package" \

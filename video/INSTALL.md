@@ -1,8 +1,10 @@
 # Additional NVIDIA video codecs
 
 This driver can bundle [mickys/nvenc](https://github.com/mickys/nvenc) with a
-pinned Turing overlay. On RTX 20 / TU10x, it adds hardware **VP8 and VP9 decoding**
-through VideoToolbox while retaining the driver's H.264/HEVC encoders and decoders.
+pinned Turing overlay. On RTX 20 and GTX 1660-class GPUs, it adds hardware
+**VP8 and VP9 decoding** through VideoToolbox while retaining the driver's
+H.264/HEVC encoders and decoders. The addon registers the `hev1` HEVC sample
+entry and the built-in decoder continues to handle `hvc1` by default.
 VP9 supports 8-bit NV12 and 10-bit P010 output. Low-level 12-bit VP9 decoding is
 separate from the VideoToolbox output formats.
 
@@ -16,6 +18,9 @@ MX450 PCI IDs `1f97`, `1f98` and `1f9c` have no NVENC/NVDEC engines and are
 excluded. Other families retain their existing codec sets; hardware support alone
 does not mean every format/profile has a VideoToolbox adapter in this driver.
 Check NVIDIA's [hardware matrix](https://developer.nvidia.com/video-encode-decode-support-matrix).
+
+Set `NVENCVT_NO_HEV1=1` to disable the addon's `hev1` registration on these
+Turing GPUs. Applications still need to select VideoToolbox playback.
 
 ## Installed driver
 

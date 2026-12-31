@@ -127,7 +127,7 @@ class StagePackage(unittest.TestCase):
             "registration_api": {"version": 2, "symbol": "NVEncVT_RegisterCodecs", "decoder_scope": 1, "encoder_scope": 2},
             "overlay_sha256": hashes["source-changes.patch"],
             "target": {"os": "macos", "arch": "x86_64", "minimum_macos": "15.0"},
-            "turing_defaults": {"additional_decoders": ["vp08", "vp09"], "replace_stock_encoders": False, "av1": False},
+            "turing_defaults": {"additional_decoders": ["vp08", "vp09", "hev1"], "replace_stock_encoders": False, "av1": False},
             "installation": {"library": "/" + STAGE.VIDEO_ADDON.as_posix(), "records": "/" + STAGE.VIDEO_RECORDS.as_posix()},
             "files": hashes,
         }

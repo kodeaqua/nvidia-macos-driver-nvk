@@ -63,6 +63,19 @@ For a reference made from a trimmed source, set `REFERENCE_OFFSET_SECONDS` to pu
 
 The arguments are `READ_SECONDS`, `SEEK_DTS_SECONDS`, `REFERENCE_OFFSET_SECONDS`, and the exclusive `COMPARE_END_SECONDS`. Keep the read window long enough to include trailing decode-order packets; do not shorten the compressed input to the end of the comparison interval.
 
+## Turing `hev1` registration
+
+Remux the same fixture to MP4 with FFmpeg using `-c copy -tag:v hev1`. Generate
+the software reference from that MP4 and pass both files to the same probe.
+The probe uses the addon's normal decoder registration when it finds an
+`hev1` sample entry. Set `NVENCVT_LOG=1` to see which decoder the session opens.
+
+On a GTX 1660 SUPER with macOS 26.7.5, the previous addon returned `-12906`
+when VideoToolbox opened the hardware session. With `hev1` registered,
+72 frames matched from the first IDR and all 48 recovery frames matched
+after a cold seek for both sample layouts. To repeat with VPS, SPS and PPS
+in the access units, add `-bsf:v hevc_mp4toannexb` to the MP4 remux command.
+
 ## RTX 3080 fixture result
 
 On the RTX 3080 host, the sealed sample produced 72 compressed packets, 24 PTS reorder steps, and three IDRs. The VideoToolbox input/reference clock difference was 125 ms. The seek started at input packet 10 (raw PTS 625 ms, DTS 416.667 ms; aligned PTS 500 ms, an FFmpeg-confirmed P picture). The following IDR was packet 24 (raw PTS 1125 ms; aligned output PTS 1000 ms).

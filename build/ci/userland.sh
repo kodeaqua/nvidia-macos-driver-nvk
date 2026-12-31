@@ -9,6 +9,7 @@ mkdir -p "$NULLMOTH_BUILD_ROOT/build/gpu-src"
 fetch_mesa "$NULLMOTH_BUILD_ROOT/build/gpu-src/mesa"
 run_parallel "$WORK/logs" \
   'plugin=cd "$ROOT"; bash build/build_plugin_release.sh HEAD "$OUT/plugin"' \
+  'video=python3 "$ROOT/build/build_nvenc.py" "$WORK/nvenc-source" "$OUT/video" --fetch' \
   'translator=cd "$ROOT"; bash build/build_xlate_release.sh HEAD "$OUT/translator"' \
   'translator-debug=PATH=$NULLMOTH_RUST_BIN:$PATH; CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --manifest-path "$ROOT/translator/wrapper/Cargo.toml" --target-dir "$WORK/translator-debug"'
 codesign --force --sign - --timestamp=none "$OUT/plugin/NVMTLDriver"

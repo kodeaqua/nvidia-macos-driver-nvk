@@ -32,7 +32,7 @@ class VideoRuntime(unittest.TestCase):
                        'registration_api': {'version': 2, 'symbol': 'NVEncVT_RegisterCodecs', 'decoder_scope': 1, 'encoder_scope': 2},
                        'overlay_sha256': STAGE.digest(ROOT / 'video' / pin['overlay']),
                        'target': {'os': 'macos', 'arch': 'x86_64', 'minimum_macos': '15.0'},
-                       'turing_defaults': {'additional_decoders': ['vp08', 'vp09'], 'replace_stock_encoders': False, 'av1': False},
+                       'turing_defaults': {'additional_decoders': ['vp08', 'vp09', 'hev1'], 'replace_stock_encoders': False, 'av1': False},
                        'installation': {'library': '/Library/GPUBundles/NVMTLDriver.bundle/Contents/MacOS/libnvencvt.dylib',
                                         'records': '/Library/GPUBundles/nvmtl/video'},
                        'files': {name: STAGE.digest(self.runtime / name) for name in payload}}

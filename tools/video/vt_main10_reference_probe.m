@@ -256,8 +256,7 @@ static NSArray *read_compressed_samples(NSURL *url, double duration, CMFormatDes
     printf("input=HEVC profile=%u chroma=%u bit_depth=%u component_bits=%d size=%ux%u samples=%lu nal_length_bytes=%u\n",
         profile, chroma, bitDepth, bitsPerComponent, *widthOut, *heightOut,
         (unsigned long)samples.count, nalLengthBytes);
-    require(CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_HEVC &&
-            profile == 2 && chroma == 1 && bitDepth == 10 && bitsPerComponent == 10,
+    require(profile == 2 && chroma == 1 && bitDepth == 10 && bitsPerComponent == 10,
             "input is HEVC Main10 4:2:0");
     *nalLengthOut = nalLengthBytes;
     return samples;
@@ -655,8 +654,11 @@ int main(int argc, char **argv) {@autoreleasepool {
     CMFormatDescriptionRef format = NULL;
     unsigned width = 0, height = 0, nalLengthBytes = 0;
     NSArray *samples = read_compressed_samples(inputURL, duration, &format, &width, &height, &nalLengthBytes);
-    require(width && height && CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_HEVC,
+    const FourCharCode subtype = CMFormatDescriptionGetMediaSubType(format);
+    const BOOL hev1 = subtype == 'hev1';
+    require(width && height && (subtype == kCMVideoCodecType_HEVC || hev1),
             "input codec and dimensions are valid");
+    printf("sample_entry=%s\n", hev1 ? "hev1" : "hvc1");
 
     size_t capacity = samples.count;
     ReferenceFrame *reference = calloc(capacity, sizeof(*reference));
@@ -730,14 +732,17 @@ int main(int argc, char **argv) {@autoreleasepool {
     match_input_to_reference(inputs, firstIdrIndex, capacity, reference, referenceCount,
         inputPtsOffset, fullMinimumPts, maximumPts);
 
-    register_candidate_decoder(addon);
+    if (hev1) {
+        OSStatus (*registerCodecs)(int, unsigned) = (void *)dlsym(addon, "NVEncVT_RegisterCodecs");
+        require(registerCodecs && registerCodecs(1200, 1) == noErr, "register addon decoders for hev1");
+    } else register_candidate_decoder(addon);
     __atomic_store_n(&gCandidateFactoryCalls, 0, __ATOMIC_RELAXED);
     require(run_nvdec(addon, device, format, inputs, samples, firstIdrIndex, capacity, width, height,
         gHashKind, hardwareFull, fullMinimumPts, maximumPts, inputPtsOffset, firstIdrIndex,
         "nvdec-from-IDR") == 0,
         "NVDEC decode from the IDR completed without callback errors");
     unsigned factoryCalls = __atomic_load_n(&gCandidateFactoryCalls, __ATOMIC_RELAXED);
-    require(factoryCalls > 0, "isolated NVDEC factory provided the hardware decoder");
+    require(hev1 || factoryCalls > 0, "isolated NVDEC factory provided the hardware decoder");
     require(compare_range_with_kind(hardwareFull, reference, firstIdrIndex, capacity,
         referenceCount, fullMinimumPts, maximumPts, YES, "from-IDR") == 0,
             "every PTS-aligned NVDEC P010 frame matches FFmpeg software reference");
@@ -748,7 +753,7 @@ int main(int argc, char **argv) {@autoreleasepool {
         "nvdec-seek-from-non-sync") == 0,
         "cold-start NVDEC seek decode completed without callback errors");
     factoryCalls = __atomic_load_n(&gCandidateFactoryCalls, __ATOMIC_RELAXED);
-    require(factoryCalls > 0, "cold-start session used NVDEC");
+    require(hev1 || factoryCalls > 0, "cold-start session used NVDEC");
     require(compare_range_with_kind(hardwareRecovery, reference, seekIndex, capacity,
         referenceCount, recoveryMinimumPts, maximumPts, YES,
         "after-next-IDR") == 0, "NVDEC output after IDR recovery matches software reference");

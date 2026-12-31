@@ -1011,7 +1011,7 @@ index 8b25172..3b016ab 100644
  
  // System-wide settings for apps that do not get our environment variables (started from the Dock / Finder):
 diff --git a/vt/nvencvt_dec.c b/vt/nvencvt_dec.c
-index 55063ca..40cfe7a 100644
+index 55063ca..82411a4 100644
 --- a/vt/nvencvt_dec.c
 +++ b/vt/nvencvt_dec.c
 @@ -7,6 +7,7 @@
@@ -1340,7 +1340,7 @@ index 55063ca..40cfe7a 100644
 +}
 +
 +static bool clear_p010_pool_marker(CVPixelBufferRef pb)
-+{
+ {
 +    IOSurfaceRef surface = pb ? CVPixelBufferGetIOSurface(pb) : NULL;
 +    if (!surface || IOSurfaceGetPlaneCount(surface) != 2) return false;
 +    const OSType format = IOSurfaceGetPixelFormat(surface);
@@ -1357,7 +1357,7 @@ index 55063ca..40cfe7a 100644
 +}
 +
 +static bool p010_row_span_valid(size_t row_bytes, size_t active_row_bytes, size_t rows)
- {
++{
 +    return active_row_bytes && rows && row_bytes >= active_row_bytes && row_bytes <= SIZE_MAX / rows &&
 +           (rows - 1) <= (SIZE_MAX - active_row_bytes) / row_bytes;
 +}
@@ -1843,7 +1843,7 @@ index 55063ca..40cfe7a 100644
      typedef OSStatus (*RegFn)(FourCharCode, CFDictionaryRef, void *);
      RegFn reg = (RegFn)dlsym(RTLD_DEFAULT, "VTRegisterVideoDecoderWithInfo");
      if (!reg) { DLOG("VTRegisterVideoDecoderWithInfo not found"); return kVTCouldNotFindVideoDecoderErr; }
-@@ -947,17 +1349,17 @@ OSStatus NVDecVT_Register(int rating)
+@@ -947,25 +1349,34 @@ OSStatus NVDecVT_Register(int rating)
      const void *k[] = { CFSTR("CMClassImplementationID"), CFSTR("CMClassImplementationName"), CFSTR("VTRating"), CFSTR("VTIsHardwareAccelerated") };
      const void *v[] = { CFSTR(DECODER_ID), CFSTR("NVDEC - H.264 - mickys/nvenc"), nr, kCFBooleanTrue };
      CFDictionaryRef info = CFDictionaryCreate(NULL, k, v, 4, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
@@ -1856,16 +1856,27 @@ index 55063ca..40cfe7a 100644
      CFRelease(info);
      DLOG("registered %s -> %d (rating %d)", DECODER_ID, (int)st, rating);
 -    if (!av1Vp9Only && !getenv("NVENCVT_NO_HEVCDEC")) {   // HEVC (NVENCVT_NO_HEVCDEC=1 leaves it out): above NullMoth's own HEVC decoder too
-+    if (hevc && !getenv("NVENCVT_NO_HEVCDEC")) {   // HEVC (NVENCVT_NO_HEVCDEC=1 leaves it out): above NullMoth's own HEVC decoder too
++    const bool hev1 = ((hevc && fullDecode) || (tu10x && !getenv("NVMTL_NO_NVDEC_HEVC"))) &&
++                      !getenv("NVENCVT_NO_HEV1");
++    if ((hevc || hev1) && !getenv("NVENCVT_NO_HEVCDEC")) {   // HEVC (NVENCVT_NO_HEVCDEC=1 leaves it out): above NullMoth's own HEVC decoder too
          const void *vh[] = { CFSTR(DECODER_ID_HEVC), CFSTR("NVDEC - HEVC - mickys/nvenc"), nr, kCFBooleanTrue };
          CFDictionaryRef ih = CFDictionaryCreate(NULL, k, vh, 4, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-         OSStatus sh = reg(kCMVideoCodecType_HEVC, ih, (void *)NVDecVT_CreateInstance);
+-        OSStatus sh = reg(kCMVideoCodecType_HEVC, ih, (void *)NVDecVT_CreateInstance);
 -        if (!getenv("NVENCVT_NO_HEV1")) { OSStatus s1 = reg(CODEC_HEV1, ih, (void *)NVDecVT_CreateInstance); DLOG("registered %s for hev1 -> %d", DECODER_ID_HEVC, (int)s1); }
-+        if (fullDecode && !getenv("NVENCVT_NO_HEV1")) { OSStatus s1 = reg(CODEC_HEV1, ih, (void *)NVDecVT_CreateInstance); DLOG("registered %s for hev1 -> %d", DECODER_ID_HEVC, (int)s1); }
++        if (hevc) {
++            OSStatus sh = reg(kCMVideoCodecType_HEVC, ih, (void *)NVDecVT_CreateInstance);
++            DLOG("registered %s -> %d (rating %d)", DECODER_ID_HEVC, (int)sh, rating);
++        }
++        if (hev1) {
++            OSStatus s1 = reg(CODEC_HEV1, ih, (void *)NVDecVT_CreateInstance);
++            if (!s1) st = noErr;
++            DLOG("registered %s for hev1 -> %d", DECODER_ID_HEVC, (int)s1);
++        }
          CFRelease(ih);
-         DLOG("registered %s -> %d (rating %d)", DECODER_ID_HEVC, (int)sh, rating);
+-        DLOG("registered %s -> %d (rating %d)", DECODER_ID_HEVC, (int)sh, rating);
      }
-@@ -966,6 +1368,7 @@ OSStatus NVDecVT_Register(int rating)
+     if (!getenv("NVENCVT_NO_VP9DEC")) {
+         const void *v9[] = { CFSTR(DECODER_ID_VP9), CFSTR("NVDEC - VP9 - mickys/nvenc"), nr, kCFBooleanTrue };
          CFDictionaryRef i9 = CFDictionaryCreate(NULL, k, v9, 4, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
          OSStatus s9 = reg(CODEC_VP9, i9, (void *)NVDecVT_CreateInstance);
          CFRelease(i9);
@@ -1873,7 +1884,7 @@ index 55063ca..40cfe7a 100644
          DLOG("registered %s -> %d (rating %d)", DECODER_ID_VP9, (int)s9, rating);
          // VideoToolbox offers VP9 decoders only to a process that opted in (public API, macOS 11+; WebKit and ffmpeg call
          // it themselves). Opting in for the process lets AVFoundation apps decode VP9 too; on Macs without Apple's own
-@@ -974,11 +1377,18 @@ OSStatus NVDecVT_Register(int rating)
+@@ -974,11 +1385,18 @@ OSStatus NVDecVT_Register(int rating)
          SuppFn supp = (SuppFn)dlsym(RTLD_DEFAULT, "VTRegisterSupplementalVideoDecoderIfAvailable");
          if (supp && !getenv("NVENCVT_NO_VP9SUPP")) { supp(CODEC_VP9); DLOG("opted in to VP9 decoding for this process"); }
      }
@@ -1893,7 +1904,7 @@ index 55063ca..40cfe7a 100644
      const bool hasAv1 = nvcls == 0xc7b0 || nvcls == 0xc9b0;
      DLOG("NVDEC class 0x%x%s", nvcls, hasAv1 ? " (AV1)" : " (no AV1)");
      if (!getenv("NVENCVT_NO_AV1DEC") && hasAv1) {   // AV1 likewise (NVENCVT_NO_AV1DEC=1 leaves it out)
-@@ -991,7 +1401,7 @@ OSStatus NVDecVT_Register(int rating)
+@@ -991,7 +1409,7 @@ OSStatus NVDecVT_Register(int rating)
          SuppFn supp = (SuppFn)dlsym(RTLD_DEFAULT, "VTRegisterSupplementalVideoDecoderIfAvailable");
          if (supp && !getenv("NVENCVT_NO_VP9SUPP")) { supp(CODEC_AV1); DLOG("opted in to AV1 decoding for this process"); }
      }

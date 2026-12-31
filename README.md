@@ -173,8 +173,10 @@ Per-process **GPU %** and **GPU Time** for Metal applications are optional and
 
 ## Additional video codecs
 
-The codec addon adds **VP8/VP9 hardware decoding on RTX 20**, retaining the
-existing H.264/HEVC encoders. VP9 supports 8-bit and 10-bit VideoToolbox output.
+The codec addon adds **VP8/VP9 hardware decoding on RTX 20 and GTX 1660**,
+retaining the existing H.264/HEVC encoders. VP9 supports 8-bit and 10-bit
+VideoToolbox output. It also registers the `hev1` HEVC sample entry for
+hardware decoding on these GPUs.
 VP8/VP9 encoding uses software; Turing has no AV1 hardware support.
 Existing Ada/Ampere codec paths are retained.
 [Setup, application limits and builds](video/INSTALL.md).
