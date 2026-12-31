@@ -1,5 +1,8 @@
 ## Fork changes after 3.4.2
 
+- Metal reads acceleration-structure compaction sizes from the GPU and can copy into a smaller allocation with the
+  matching NVK build. Older NVK runtimes still return the allocation size. Verified 32-bit and 64-bit queries and ray
+  intersections on a GTX 1660 SUPER.
 - A single-head presentation fault can clear after the GPU completes a suspend/resume cycle, when the previous flip
   no longer owns the head. A GPU that stays stuck while awake still needs separate recovery.
 - Metal batches CPU readback of 3D textures through a shared staging buffer. A readback that crosses the depth of the

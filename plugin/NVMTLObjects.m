@@ -11258,12 +11258,13 @@ uint32_t nvmtl_geoms_from_descriptor(id desc, nvmtl_geom *out, uint32_t max, int
                            options:(MTLAccelerationStructureRefitOptions)opts {
     [self buildAccelerationStructure:(dst ? dst : src) descriptor:d scratchBuffer:s scratchBufferOffset:o];
 }
-- (void)copyAccelerationStructure:(id<MTLAccelerationStructure>)src toAccelerationStructure:(id<MTLAccelerationStructure>)dst {
+- (void)nvmtlCopyAccelerationStructure:(id<MTLAccelerationStructure>)src to:(id<MTLAccelerationStructure>)dst compact:(BOOL)compact {
     NVMTLAccelerationStructure *s = (NVMTLAccelerationStructure *)src, *d = (NVMTLAccelerationStructure *)dst;
     if (!s || !d || !s->_as.as) { nvlog("copy acceleration structure: %s", s && d ? "source never built" : "nil"); return; }
     if (![d nvmtlEnsureCreated:s->_as.instance]) return;
     [self nvmtlTrack:s]; [self nvmtlTrack:d];
-    if (nvmtl_vk_cmd_copy_accel(&_cb->_c, &s->_as, &d->_as)) nvlog("copy acceleration structure: FAILED");
+    if (nvmtl_vk_cmd_copy_accel(&_cb->_c, &s->_as, &d->_as, compact)) { nvlog("copy acceleration structure: FAILED"); return; }
+    d->_iftAdd = s->_iftAdd;
     if (s->_uid.buf) {
         if (d->_uid.size < s->_uid.size) {
             if (d->_uid.buf) { NVMTLBuffer *old = [NVMTLBuffer new]; old->_b = d->_uid; if (!_cb->_scratch) _cb->_scratch = [NSMutableArray new]; [_cb->_scratch addObject:old]; }
@@ -11273,8 +11274,11 @@ uint32_t nvmtl_geoms_from_descriptor(id desc, nvmtl_geom *out, uint32_t max, int
         if (d->_uid.buf && nvmtl_vk_cmd_copy_buffer(&_cb->_c, &s->_uid, 0, &d->_uid, 0, s->_uid.size)) nvlog("copy acceleration structure: side table copy FAILED");
     }
 }
+- (void)copyAccelerationStructure:(id<MTLAccelerationStructure>)src toAccelerationStructure:(id<MTLAccelerationStructure>)dst {
+    [self nvmtlCopyAccelerationStructure:src to:dst compact:NO];
+}
 - (void)copyAndCompactAccelerationStructure:(id<MTLAccelerationStructure>)src toAccelerationStructure:(id<MTLAccelerationStructure>)dst {
-    [self copyAccelerationStructure:src toAccelerationStructure:dst];
+    [self nvmtlCopyAccelerationStructure:src to:dst compact:YES];
 }
 - (void)writeCompactedAccelerationStructureSize:(id<MTLAccelerationStructure>)as toBuffer:(id<MTLBuffer>)buf offset:(NSUInteger)off {
     [self writeCompactedAccelerationStructureSize:as toBuffer:buf offset:off sizeDataType:MTLDataTypeUInt];
@@ -11292,6 +11296,8 @@ uint32_t nvmtl_geoms_from_descriptor(id desc, nvmtl_geom *out, uint32_t max, int
         return;
     }
     [self nvmtlTrack:b];
+    [self nvmtlTrack:a];
+    if (!nvmtl_vk_cmd_accel_compacted_size(&_cb->_c, &a->_as, &b->_b, off, n == 8)) return;
     if (nvmtl_vk_cmd_write_word(&_cb->_c, &b->_b, off, (uint32_t)v) ||
         (n == 8 && nvmtl_vk_cmd_write_word(&_cb->_c, &b->_b, off + 4, (uint32_t)(v >> 32))))
         nvlog("writeCompactedAccelerationStructureSize: GPU write at %lu FAILED", (unsigned long)off);

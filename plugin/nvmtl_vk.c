@@ -231,7 +231,7 @@ static uint64_t g_sys_bytes, g_spilled;
 // Deliberate, counted leaks: buffers whose sparse backing could not be determined (see res3 below).
 static uint64_t g_bind_lost, g_bind_lost_bytes;
 static int g_budget_ext;
-static int g_rt;
+static int g_rt, g_rt_compaction;
 static int g_bary;  /* VK_KHR_fragment_shader_barycentric with fragmentShaderBarycentric: backs the barycentric claim */
 #define NVMTL_RT_BUFFER_USAGE (g_rt ? (VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR) : 0)
 static PFN_vkCreateAccelerationStructureKHR pvkCreateAccelerationStructureKHR;
@@ -240,6 +240,7 @@ static PFN_vkGetAccelerationStructureBuildSizesKHR pvkGetAccelerationStructureBu
 static PFN_vkCmdBuildAccelerationStructuresKHR pvkCmdBuildAccelerationStructuresKHR;
 static PFN_vkGetAccelerationStructureDeviceAddressKHR pvkGetAccelerationStructureDeviceAddressKHR;
 static PFN_vkCmdCopyAccelerationStructureKHR pvkCmdCopyAccelerationStructureKHR;
+static PFN_vkCmdWriteAccelerationStructuresPropertiesKHR pvkCmdWriteAccelerationStructuresPropertiesKHR;
 #define NVMTL_VRAM_NONIMAGE (2655ull << 20)
 #define NVMTL_VRAM_HEADROOM_DEFAULT (1024ull << 20)
 static uint64_t nvmtl_vk_headroom(void)
@@ -1835,8 +1836,12 @@ static int nvmtl_vk_initialize(void)
 #define LOAD_RT(f) p##f = (PFN_##f)pvkGetDeviceProcAddr(g_dev, #f);
         LOAD_RT(vkCreateAccelerationStructureKHR) LOAD_RT(vkDestroyAccelerationStructureKHR) LOAD_RT(vkGetAccelerationStructureBuildSizesKHR)
         LOAD_RT(vkCmdBuildAccelerationStructuresKHR) LOAD_RT(vkGetAccelerationStructureDeviceAddressKHR) LOAD_RT(vkCmdCopyAccelerationStructureKHR)
+        LOAD_RT(vkCmdWriteAccelerationStructuresPropertiesKHR)
         if (!pvkCreateAccelerationStructureKHR || !pvkGetAccelerationStructureBuildSizesKHR || !pvkCmdBuildAccelerationStructuresKHR ||
             !pvkGetAccelerationStructureDeviceAddressKHR) { nvlog("vk: ray tracing entry points missing — ray tracing OFF"); g_rt = 0; }
+        g_rt_compaction = g_rt && pvkCmdCopyAccelerationStructureKHR && pvkCmdWriteAccelerationStructuresPropertiesKHR &&
+                          pvkCreateQueryPool && pvkDestroyQueryPool && pvkCmdResetQueryPool && pvkCmdCopyQueryPoolResults &&
+                          dlsym(g_lib, "nvmtl_nvk_accel_compaction_v1") != NULL;
     }
     nvlog("vk: ray tracing %s", g_rt ? "AVAILABLE (acceleration structures + ray queries on NVK's software BVH)" : "ABSENT on this NVK");
     if (g_host_import) {
@@ -9574,6 +9579,10 @@ static void nvmtl_cmd_retire(nvk_cmdbuf *c)
     nvmtl_fcopy_release(c);
     nvmtl_counter_retire(c);
     nvmtl_vk_cmd_retire_occlusion(c);
+    if (c->accel_query_pool) {
+        pvkDestroyQueryPool(g_dev, (VkQueryPool)c->accel_query_pool, NULL);
+        c->accel_query_pool = NULL;
+    }
     if (c->timing_pool) {
         nvmtl_tspool_push((VkQueryPool)c->timing_pool);
         c->timing_pool = NULL;
@@ -12334,6 +12343,12 @@ static uint32_t nvmtl_fill_geometries(const nvmtl_geom *g, uint32_t n, uint64_t 
     return n;
 }
 
+static VkBuildAccelerationStructureFlagsKHR nvmtl_accel_build_flags(void)
+{
+    return VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR |
+           (g_rt_compaction ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR : 0);
+}
+
 int nvmtl_vk_accel_sizes(const nvmtl_geom *g, uint32_t n, int instance, uint32_t instance_count, size_t *as_size, size_t *scratch_size)
 {
     if (nvmtl_vk_init() || !g_rt) return -1;
@@ -12344,7 +12359,7 @@ int nvmtl_vk_accel_sizes(const nvmtl_geom *g, uint32_t n, int instance, uint32_t
     uint32_t ng = nvmtl_fill_geometries(g, n, 0, instance_count, instance, geoms, counts);
     VkAccelerationStructureBuildGeometryInfoKHR bi = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR, NULL,
         instance ? VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR : VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-        VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR, VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
+        nvmtl_accel_build_flags(), VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
         VK_NULL_HANDLE, VK_NULL_HANDLE, ng, geoms, NULL, { .deviceAddress = 0 } };
     VkAccelerationStructureBuildSizesInfoKHR sz = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
     pvkGetAccelerationStructureBuildSizesKHR(g_dev, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bi, counts, &sz);
@@ -12383,20 +12398,49 @@ int nvmtl_vk_cmd_build_accel(nvk_cmdbuf *c, nvk_accel *dst, const nvmtl_geom *g,
     for (uint32_t i = 0; i < ng; i++) ranges[i] = (VkAccelerationStructureBuildRangeInfoKHR){ counts[i], 0, 0, 0 };
     VkAccelerationStructureBuildGeometryInfoKHR bi = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR, NULL,
         dst->instance ? VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR : VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-        VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR, VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
+        nvmtl_accel_build_flags(), VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
         VK_NULL_HANDLE, (VkAccelerationStructureKHR)dst->as, ng, geoms, NULL, { .deviceAddress = scratch_addr } };
     const VkAccelerationStructureBuildRangeInfoKHR *rp = ranges;
     pvkCmdBuildAccelerationStructuresKHR((VkCommandBuffer)c->cb, 1, &bi, &rp);
+    dst->built = 1;
     nvmtl_vk_cmd_barrier(c);
     return 0;
 }
 
-int nvmtl_vk_cmd_copy_accel(nvk_cmdbuf *c, nvk_accel *src, nvk_accel *dst)
+int nvmtl_vk_cmd_copy_accel(nvk_cmdbuf *c, nvk_accel *src, nvk_accel *dst, int compact)
 {
-    if (!g_rt || !src->as || !dst->as || !pvkCmdCopyAccelerationStructureKHR) return -1;
+    if (!g_rt || !src->built || !src->as || !dst->as || src->as == dst->as || !pvkCmdCopyAccelerationStructureKHR) return -1;
+    compact = compact && g_rt_compaction;
+    if (!compact && dst->size < src->size) return -1;
     VkCopyAccelerationStructureInfoKHR ci = { VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR, NULL,
-        (VkAccelerationStructureKHR)src->as, (VkAccelerationStructureKHR)dst->as, VK_COPY_ACCELERATION_STRUCTURE_MODE_CLONE_KHR };
+        (VkAccelerationStructureKHR)src->as, (VkAccelerationStructureKHR)dst->as,
+        compact ? VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR : VK_COPY_ACCELERATION_STRUCTURE_MODE_CLONE_KHR };
+    nvmtl_vk_cmd_barrier(c);
     pvkCmdCopyAccelerationStructureKHR((VkCommandBuffer)c->cb, &ci);
+    dst->built = 1;
+    nvmtl_vk_cmd_barrier(c);
+    return 0;
+}
+
+int nvmtl_vk_cmd_accel_compacted_size(nvk_cmdbuf *c, const nvk_accel *src, nvk_buffer *dst, size_t off, int wide)
+{
+    const size_t bytes = wide ? 8 : 4;
+    if (!g_rt_compaction || !src->built || !src->as || !nvmtl_buffer_range_ok(dst, off, 4, bytes)) return -1;
+    const VkQueryType type = VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR;
+    VkQueryPool pool = c->accel_query_pool;
+    if (!pool) {
+        VkQueryPoolCreateInfo info = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, type, 1, 0 };
+        if (pvkCreateQueryPool(g_dev, &info, NULL, &pool) != VK_SUCCESS) return -1;
+        c->accel_query_pool = pool;
+    }
+    const VkAccelerationStructureKHR handle = src->as;
+    nvmtl_vk_cmd_barrier(c);
+    pvkCmdResetQueryPool(c->cb, pool, 0, 1);
+    pvkCmdWriteAccelerationStructuresPropertiesKHR(c->cb, 1, &handle, type, pool, 0);
+    const int wide_query = wide && !(off & 7);
+    pvkCmdCopyQueryPoolResults(c->cb, pool, 0, 1, (VkBuffer)dst->buf, off, wide_query ? 8 : 4,
+                              VK_QUERY_RESULT_WAIT_BIT | (wide_query ? VK_QUERY_RESULT_64_BIT : 0));
+    if (wide && !wide_query) pvkCmdFillBuffer(c->cb, (VkBuffer)dst->buf, off + 4, 4, 0);
     nvmtl_vk_cmd_barrier(c);
     return 0;
 }

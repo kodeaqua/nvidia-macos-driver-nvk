@@ -134,6 +134,7 @@ typedef struct { void *cb; void *fb; void *pool; void *dset[2]; void *depth_view
                  int skip_group;   /* inside a debug group NVMTL_SKIP_GROUP names: draws are not recorded (hang bisection) */
                  unsigned direct_sass;   /* recorded a dispatch of compiled machine code: never reuse this pool */
                  void *occlusion_pages; uint32_t occlusion_count;
+                 void *accel_query_pool;
                  void *timing_pool; nvmtl_gpu_interval timing;
                  void *pt_pool; unsigned pt_n, pt_open; uint32_t pt_w[128], pt_h[128], pt_f[128]; uint32_t pt_fs[128][4];
                  /* NVMTL_DISPATCH_TIME: per-dispatch timestamps, allocated on first use */
@@ -224,7 +225,7 @@ int  nvmtl_vk_buffer_import_host(void *ptr, size_t size, nvk_buffer *out);
 int  nvmtl_vk_buffer_create_hostpin(size_t size, nvk_buffer *out);
 size_t nvmtl_vk_host_import_align(void);
 #define NVMTL_MAX_GEOMS 256
-typedef struct { void *as; uint64_t addr; size_t size; int instance; } nvk_accel;
+typedef struct { void *as; uint64_t addr; size_t size; int instance, built; } nvk_accel;
 typedef struct { uint64_t vertices; uint32_t stride; uint32_t count; uint32_t vertex_format; uint32_t max_vertex;
                  uint64_t indices; uint32_t index_type; uint32_t opaque;
                  uint64_t boxes; uint32_t box_stride; uint32_t is_boxes;
@@ -237,7 +238,8 @@ int  nvmtl_vk_accel_sizes(const nvmtl_geom *g, uint32_t ngeom, int instance, uin
 int  nvmtl_vk_accel_create(nvk_buffer *backing, size_t size, int instance, nvk_accel *out);
 void nvmtl_vk_accel_destroy(nvk_accel *a);
 int  nvmtl_vk_cmd_build_accel(nvk_cmdbuf *c, nvk_accel *dst, const nvmtl_geom *g, uint32_t ngeom, uint64_t instances_addr, uint32_t instance_count, uint64_t scratch_addr);
-int  nvmtl_vk_cmd_copy_accel(nvk_cmdbuf *c, nvk_accel *src, nvk_accel *dst);
+int  nvmtl_vk_cmd_copy_accel(nvk_cmdbuf *c, nvk_accel *src, nvk_accel *dst, int compact);
+int  nvmtl_vk_cmd_accel_compacted_size(nvk_cmdbuf *c, const nvk_accel *src, nvk_buffer *dst, size_t off, int wide);
 // The push constants of the GPU instance-conversion kernel. The structure table is four words per
 // instanced structure: device address low, high, its intersection-function-table base, pad.
 typedef struct nvmtl_convinst_args {

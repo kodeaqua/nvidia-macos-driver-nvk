@@ -1,0 +1,25 @@
+--- a/src/nouveau/vulkan/nvk_acceleration_structure.c
++++ b/src/nouveau/vulkan/nvk_acceleration_structure.c
+@@ -899,6 +899,12 @@
+                             : VK_ACCELERATION_STRUCTURE_COMPATIBILITY_INCOMPATIBLE_KHR;
+ }
+
++__attribute__((visibility("default"))) int nvmtl_nvk_accel_compaction_v1(void);
++__attribute__((visibility("default"))) int nvmtl_nvk_accel_compaction_v1(void)
++{
++   return 1;
++}
++
+ VKAPI_ATTR void VKAPI_CALL
+ nvk_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer, const VkCopyAccelerationStructureInfoKHR *pInfo)
+ {
+@@ -906,8 +912,7 @@
+    VK_FROM_HANDLE(vk_acceleration_structure, src, pInfo->src);
+    VK_FROM_HANDLE(vk_acceleration_structure, dst, pInfo->dst);
+
+-   /* CLONE and COMPACT are the same here: the encode writes the structure compacted already. */
+-   if (!nvk_hwrt_build_enabled()) {
++   if (!nvk_hwrt_build_enabled() && pInfo->mode != VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR) {
+       nvk_cmd_dma_copy_addr(cmd, vk_acceleration_structure_get_va(dst), vk_acceleration_structure_get_va(src),
+                             MIN2(src->size, dst->size));
+       return;
