@@ -187,6 +187,8 @@ for the device's life, `0` never boosts.
 Run `nvmtl-smi --loop` to print a sample every second until Ctrl-C. Append a zero-based GPU index to select a card. The default is GPU 0.
 Use `nvmtl-smi --json --loop` for one JSON object per line. Unavailable counters are `null`. VRAM totals describe
 the physical memory allocator for the selected GPU, while the display flip timeout counter covers the whole system.
+Use `python3 tools/nvmtl_gpus.py --json` for each GPU's driver power state, including a failed resume. This reads the
+I/O Registry and can report a failed resume even when RM telemetry is unavailable.
 The opt-in D3cold code is `kexts/NVRM/nv_rtd3.cpp` (`nvrtd3=1` and `nvrtd3res=<ACPI path>` on the boot line).
 
 Kernel log volume: start-up, mode changes, sleep and wake, errors and warnings always log. The per-query lines of NVRMFB are on with the boot argument `nvfblog=1`, those of NVAccel with `-nvaccelverbose`. NVRM's lines are boot, sleep and wake events. Its per-mapping `os_map_kernel_space` trace is on with `-nvrmmapverbose`; mapping failures always log. The plugin's log lines are rate-limited per call site.

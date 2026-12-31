@@ -47,19 +47,21 @@ def gpus(tree):
         vendor, dev = word(node.get("vendor-id")), word(node.get("device-id"))
         code = word(node.get("class-code"))
         if vendor == 0x10de and dev is not None and code is not None and (code >> 16) in (0x03,):
-            kids = [c.get("IOObjectClass", "") for c in node.get("IORegistryEntryChildren", [])]
-            seen = list(kids)
+            seen = []
             def collect(n):
                 for c in n.get("IORegistryEntryChildren", []):
-                    seen.append(c.get("IOObjectClass", "")); collect(c)
+                    seen.append(c); collect(c)
             collect(node)
+            power = next((c["nvrm-pm"] for c in seen
+                          if c.get("IOObjectClass") == "NVRM" and isinstance(c.get("nvrm-pm"), str)), None)
             chain_names = [n.get("IOObjectClass", "") for n in chain]
             out.append({
                 "device_id": "%04X" % dev, "generation": generation(dev),
                 "bus": node.get("pcidebug", ""),
                 "link": decode_link(word(node.get("IOPCIExpressLinkStatus")), word(node.get("IOPCIExpressLinkCapabilities"))),
                 "external": any(t in c for c in chain_names for t in TUNNEL),
-                "driver": sorted({d for d in DRIVER for s in seen if s.startswith(d)}),
+                "driver": sorted({d for d in DRIVER for c in seen if c.get("IOObjectClass", "").startswith(d)}),
+                "power_state": power,
             })
         for c in node.get("IORegistryEntryChildren", []): walk(c, chain + [node])
     for root in (tree if isinstance(tree, list) else [tree]): walk(root, [])
@@ -72,8 +74,10 @@ def line(g):
         link = "PCIe %g GT/s x%d" % (l["speed"], l["width"])
         if l["verdict"] == "degraded": link += "  LOW: the card supports %g GT/s x%d" % (l["max_speed"], l["max_width"])
         if l["verdict"] == "idle-or-low": link += "  (the card supports %g GT/s; links step down at idle, check under load)" % l["max_speed"]
-    return "%s  %-10s %s  %s%s  driver: %s" % (g["device_id"], g["generation"], g["bus"] or "-", link,
-                                               "  [external, Thunderbolt]" if g["external"] else "", ", ".join(g["driver"]) or "not attached")
+    power = "  state: " + g["power_state"] if g.get("power_state") else ""
+    return "%s  %-10s %s  %s%s  driver: %s%s" % (g["device_id"], g["generation"], g["bus"] or "-", link,
+                                                 "  [external, Thunderbolt]" if g["external"] else "",
+                                                 ", ".join(g["driver"]) or "not attached", power)
 
 def selftest():
     def reg(speed, width): return speed | (width << 4)
@@ -91,7 +95,8 @@ def selftest():
     le = lambda v: v.to_bytes(4, "little")
     gpu = {"IOObjectClass": "IOPCIDevice", "vendor-id": le(0x10de), "device-id": le(0x2d05), "class-code": le(0x030000), "pcidebug": "1:0:0",
            "IOPCIExpressLinkStatus": reg(5, 4), "IOPCIExpressLinkCapabilities": reg(5, 16),
-           "IORegistryEntryChildren": [{"IOObjectClass": "NVRM", "IORegistryEntryChildren": [{"IOObjectClass": "NVAccel"}]}]}
+           "IORegistryEntryChildren": [{"IOObjectClass": "NVRM", "nvrm-pm": "running",
+                                        "IORegistryEntryChildren": [{"IOObjectClass": "NVAccel"}]}]}
     other = {"IOObjectClass": "IOPCIDevice", "vendor-id": le(0x1002), "device-id": le(0x73bf), "class-code": le(0x030000)}
     audio = {"IOObjectClass": "IOPCIDevice", "vendor-id": le(0x10de), "device-id": le(0x22eb), "class-code": le(0x040300)}
     internal = {"IOObjectClass": "IOPCIBridge", "IORegistryEntryChildren": [gpu, other, audio]}
@@ -101,6 +106,11 @@ def selftest():
     arm("a card under a Thunderbolt port is marked external, one under the PCIe bridge is not",
         [g["external"] for g in found] == [False, True])
     arm("the attached driver components are read from the card's children", found[0]["driver"] == ["NVAccel", "NVRM"])
+    lost = dict(gpu, IORegistryEntryChildren=[{"IOObjectClass": "NVRM", "nvrm-pm": "lost (resume failed)"}])
+    states = gpus([gpu, lost, dict(gpu, IORegistryEntryChildren=[])])
+    arm("power state belongs to each GPU and a missing state stays unknown",
+        [g["power_state"] for g in states] == ["running", "lost (resume failed)", None] and
+        "lost (resume failed)" in line(states[1]))
     arm("a Gen5 x4 link on a Gen5 x16 card prints the LOW warning with the card's maximum", "LOW" in line(found[0]) and "32 GT/s x16" in line(found[0]))
     print("FAILED %d" % len(fails) if fails else "PASS all arms")
     return 1 if fails else 0
