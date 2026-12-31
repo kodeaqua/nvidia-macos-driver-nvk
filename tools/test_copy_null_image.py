@@ -59,6 +59,7 @@ static void check(int ok, const char *name) { checks++; printf("%s %s\n", ok ? "
     ('static inline uint32_t nvmtl_blocks(', True),
     ('static int nvmtl_copy_has_image(', False),
     ('static int nvmtl_copy_into_multisample(', False),
+    ('static int nvmtl_copy_buffer_image(', False),
     ('int nvmtl_vk_cmd_copy_buffer_to_image_3d(', False),
     ('int nvmtl_vk_cmd_copy_image_to_buffer_3d(', False),
     ('int nvmtl_vk_cmd_copy_buffer_to_image_level_layer(', True),
@@ -87,6 +88,14 @@ int main(void) {
           !nvmtl_copy_into_multisample("single sample", &good), "the sample-count guard retains ordinary uploads");
     for (int i = 0; i < 40; i++) nvmtl_vk_cmd_copy_buffer_to_image_level_layer(&c, &b, 0, 256, &none, 0, 0, 64, 64, 0, 0);
     check(logs <= 18, "null-image refusals stay bounded separately from the two multisample refusals");
+    nvk_image volume = good; volume.mtl_type = 7; volume.layers = 2;
+    before = barriers + copies;
+    b.size = 139;
+    rc = nvmtl_vk_cmd_copy_buffer_to_image_3d(&c, &b, 0, 32, 72, &volume, 0, 0, 1, 3, 2, 0, 0);
+    check(rc == -1 && barriers + copies == before, "a padded volume that exceeds the buffer by one byte is refused");
+    b.size = 140;
+    rc = nvmtl_vk_cmd_copy_image_to_buffer_3d(&c, &volume, 0, 0, 1, 3, 2, &b, 0, 32, 64, 0, 0);
+    check(rc == -1 && barriers + copies == before, "overlapping output planes are refused");
     printf("%s: %u checks, %u failures\n", errors ? "FAIL" : "PASS", checks, errors);
     return errors ? 1 : 0;
 }

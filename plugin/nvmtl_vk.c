@@ -13478,48 +13478,85 @@ int nvmtl_vk_cmd_copy_buffer_to_image_level_layer(nvk_cmdbuf *c, nvk_buffer *b, 
                                   nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t level, uint32_t layer)
 { return nvmtl_vk_cmd_copy_buffer_to_image_3d(c, b, off, row_bytes, 0, img, x, y, w, h, 1, level, layer); }
 // depth > 1 (3D images only): one region over planes layer..layer+depth-1, each image_bytes apart (0 = rows * row_bytes)
-int nvmtl_vk_cmd_copy_buffer_to_image_3d(nvk_cmdbuf *c, nvk_buffer *b, size_t off, uint32_t row_bytes, size_t image_bytes,
-                                  nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t depth, uint32_t level, uint32_t layer)
+static int nvmtl_copy_buffer_image(nvk_cmdbuf *c, nvk_image *img, uint32_t x, uint32_t y,
+                                  uint32_t w, uint32_t h, uint32_t depth, nvk_buffer *b, size_t off,
+                                  uint32_t row_bytes, size_t image_bytes, uint32_t level, uint32_t layer, int upload)
 {
     // A texture with no VkImage reached here from RealityKit's texture setup (Logic Pro, Dolby Atmos mixer): the layout
     // barrier below handed NVK a null image and the app crashed in nvk_CmdPipelineBarrier2 (read at 0x520). Refuse the
     // copy and name the texture, so the path that left it without an image can be found from the log.
-    if (!nvmtl_copy_has_image("copy_buffer_to_image", img)) return -1;
-    if (nvmtl_copy_into_multisample("copy_buffer_to_image", img)) return -1;
-    if (level >= (img->mips ? img->mips : 1)) { nvlog("copy_buffer_to_image: level %u — this image has %u", level, img->mips ? img->mips : 1); return -1; }
+    const char *who = upload ? "copy_buffer_to_image" : "copy_image_to_buffer";
+    if (!nvmtl_copy_has_image(who, img) || !b || !b->buf || off > b->size) return -1;
+    if (upload && nvmtl_copy_into_multisample(who, img)) return -1;
+    if (level >= (img->mips ? img->mips : 1)) { nvlog("%s: level %u — this image has %u", who, level, img->mips ? img->mips : 1); return -1; }
     const uint32_t lw = nvmtl_lvl(img->w, level), lh = nvmtl_lvl(img->h, level);
+    if (!w || !h || x > lw || w > lw - x || y > lh || h > lh - y) {
+        nvlog("%s: out of bounds (level %u is %ux%u)", who, lw, lh);
+        return -1;
+    }
+
+    const int vol = img->mtl_type == 7;
+    const uint32_t layers = img->layers ? img->layers : 1;
+    const uint32_t slices = vol ? nvmtl_lvl(layers, level) : layers;
+    if (!depth) depth = 1;
+    if (layer >= slices || depth > (vol ? slices - layer : 1)) return -1;
+
     const uint32_t bpp = g_copy_bpp_override ? g_copy_bpp_override : (img->bpp ? img->bpp : 4);
     const uint32_t bw = img->bw ? img->bw : 1, bh = img->bh ? img->bh : 1;
-    const uint32_t cols = nvmtl_blocks(w, bw), rows = nvmtl_blocks(h, bh);
-    const uint64_t tight = (uint64_t)cols * bpp;
-    if (!row_bytes) { if (tight > UINT32_MAX) return -1; row_bytes = (uint32_t)tight; }
-    if (bw > 1 && ((x % bw) || (y % bh))) { nvlog("copy: origin (%u,%u) is not block-aligned", x, y); return -1; }
-    if (!w || !h || row_bytes < tight || row_bytes % bpp || off > b->size) return -1;
-    if (!depth) depth = 1;
-    const int vol = img->mtl_type == 7;
-    const uint32_t layers = vol ? nvmtl_lvl(img->layers ? img->layers : 1, level) : (img->layers ? img->layers : 1);
-    if (layer >= layers || (vol && depth > layers - layer)) return -1;
-    if (!image_bytes) image_bytes = (size_t)rows * row_bytes;
-    if (depth > 1 && (!vol || layer > nvmtl_lvl(img->layers ? img->layers : 1, level)
-                      || depth > nvmtl_lvl(img->layers ? img->layers : 1, level) - layer
-                      || image_bytes % row_bytes || image_bytes / row_bytes < rows || image_bytes / row_bytes * bh > UINT32_MAX)) return -1;
+    if (x % bw || y % bh) { nvlog("copy: origin (%u,%u) is not block-aligned", x, y); return -1; }
+    const uint32_t rows = nvmtl_blocks(h, bh);
+    const uint64_t tight = (uint64_t)nvmtl_blocks(w, bw) * bpp;
+    if (tight > UINT32_MAX) return -1;
+    if (!row_bytes) row_bytes = (uint32_t)tight;
+    if (row_bytes < tight || row_bytes % bpp || row_bytes / bpp > UINT32_MAX / bw) return -1;
     const uint64_t plane_span = (uint64_t)(rows - 1) * row_bytes + tight;
-    if (depth > 1 && image_bytes > (UINT64_MAX - plane_span) / (depth - 1)) return -1;
-    const uint64_t span = (uint64_t)(depth - 1) * image_bytes + plane_span;
-    if (layer >= (img->layers ? img->layers : 1) || !w || !h || x > lw || w > lw-x || y > lh || h > lh-y
-        || row_bytes < tight || row_bytes % bpp || off > b->size || span > b->size-off) return -1;
-    if (!w || !h || x + w > lw || y + h > lh) { nvlog("copy_buffer_to_image: out of bounds (level %u is %ux%u)", level, lw, lh); return -1; }
+    const size_t available = b->size - off;
+    if (plane_span > available) return -1;
+    if (!image_bytes) image_bytes = (size_t)rows * row_bytes;
+    if (depth > 1 && (image_bytes % bpp || image_bytes < plane_span ||
+                      image_bytes > (available - plane_span) / (depth - 1))) return -1;
+
+    const int separate = depth > 1 && (image_bytes % row_bytes || image_bytes / row_bytes > UINT32_MAX / bh);
+    VkBufferImageCopy region = { off, row_bytes / bpp * bw,
+                                 depth > 1 && !separate ? (uint32_t)(image_bytes / row_bytes * bh) : 0,
+                                 { nvmtl_copy_aspect(img), level, vol ? 0u : layer, 1 },
+                                 { (int32_t)x, (int32_t)y, vol ? (int32_t)layer : 0 },
+                                 { w, h, separate ? 1u : depth } };
+    const VkImageLayout layout = upload ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     nvmtl_xfer_lead(c);
-    img_to(c, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+    img_to(c, img, layout, VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT,
+           upload ? VK_ACCESS_TRANSFER_WRITE_BIT : VK_ACCESS_TRANSFER_READ_BIT,
            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-    VkBufferImageCopy bic = { off, row_bytes / bpp * bw, depth > 1 ? (uint32_t)(image_bytes / row_bytes * bh) : 0u,
-                              { nvmtl_copy_aspect(img), level, vol ? 0u : layer, 1 },
-                              { (int32_t)x, (int32_t)y, vol ? (int32_t)layer : 0 }, { w, h, depth } };
-    pvkCmdCopyBufferToImage(c->cb, (VkBuffer)b->buf, (VkImage)img->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bic);
-    img_to(c, img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-           VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+
+    const uint32_t region_count = separate ? depth : 1;
+    for (uint32_t z = 0; z < region_count;) {
+        VkBufferImageCopy batch[16];
+        uint32_t count = 0;
+        do {
+            batch[count++] = region;
+            z++;
+            if (z == region_count) break;
+            region.bufferOffset += image_bytes;
+            region.imageOffset.z++;
+        } while (count < sizeof batch / sizeof batch[0]);
+
+        if (upload)
+            pvkCmdCopyBufferToImage(c->cb, (VkBuffer)b->buf, (VkImage)img->img, layout, count, batch);
+        else
+            pvkCmdCopyImageToBuffer(c->cb, (VkImage)img->img, layout, (VkBuffer)b->buf, count, batch);
+    }
+
+    if (upload)
+        img_to(c, img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     nvmtl_xfer_end(c);
     return 0;
+}
+
+int nvmtl_vk_cmd_copy_buffer_to_image_3d(nvk_cmdbuf *c, nvk_buffer *b, size_t off, uint32_t row_bytes, size_t image_bytes,
+                                  nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t depth, uint32_t level, uint32_t layer)
+{
+    return nvmtl_copy_buffer_image(c, img, x, y, w, h, depth, b, off, row_bytes, image_bytes, level, layer, 1);
 }
 
 int nvmtl_vk_cmd_copy_image_to_buffer_layer(nvk_cmdbuf *c, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
@@ -13531,39 +13568,7 @@ int nvmtl_vk_cmd_copy_image_to_buffer_level_layer(nvk_cmdbuf *c, nvk_image *img,
 int nvmtl_vk_cmd_copy_image_to_buffer_3d(nvk_cmdbuf *c, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t depth,
                                   nvk_buffer *b, size_t off, uint32_t row_bytes, size_t image_bytes, uint32_t level, uint32_t layer)
 {
-    if (!nvmtl_copy_has_image("copy_image_to_buffer", img)) return -1;
-    if (level >= (img->mips ? img->mips : 1)) { nvlog("copy_image_to_buffer: level %u — this image has %u", level, img->mips ? img->mips : 1); return -1; }
-    const uint32_t lw = nvmtl_lvl(img->w, level), lh = nvmtl_lvl(img->h, level);
-    const uint32_t bpp = g_copy_bpp_override ? g_copy_bpp_override : (img->bpp ? img->bpp : 4);
-    const uint32_t bw = img->bw ? img->bw : 1, bh = img->bh ? img->bh : 1;
-    const uint32_t cols = nvmtl_blocks(w, bw), rows = nvmtl_blocks(h, bh);
-    const uint64_t tight = (uint64_t)cols * bpp;
-    if (!row_bytes) { if (tight > UINT32_MAX) return -1; row_bytes = (uint32_t)tight; }
-    if (bw > 1 && ((x % bw) || (y % bh))) { nvlog("copy: origin (%u,%u) is not block-aligned", x, y); return -1; }
-    if (!w || !h || row_bytes < tight || row_bytes % bpp || off > b->size) return -1;
-    if (!depth) depth = 1;
-    const int vol = img->mtl_type == 7;
-    const uint32_t layers = vol ? nvmtl_lvl(img->layers ? img->layers : 1, level) : (img->layers ? img->layers : 1);
-    if (layer >= layers || (vol && depth > layers - layer)) return -1;
-    if (!image_bytes) image_bytes = (size_t)rows * row_bytes;
-    if (depth > 1 && (!vol || layer > nvmtl_lvl(img->layers ? img->layers : 1, level)
-                      || depth > nvmtl_lvl(img->layers ? img->layers : 1, level) - layer
-                      || image_bytes % row_bytes || image_bytes / row_bytes < rows || image_bytes / row_bytes * bh > UINT32_MAX)) return -1;
-    const uint64_t plane_span = (uint64_t)(rows - 1) * row_bytes + tight;
-    if (depth > 1 && image_bytes > (UINT64_MAX - plane_span) / (depth - 1)) return -1;
-    const uint64_t span = (uint64_t)(depth - 1) * image_bytes + plane_span;
-    if (layer >= (img->layers ? img->layers : 1) || !w || !h || x > lw || w > lw-x || y > lh || h > lh-y
-        || row_bytes < tight || row_bytes % bpp || off > b->size || span > b->size-off) return -1;
-    if (!w || !h || x + w > lw || y + h > lh) { nvlog("copy_image_to_buffer: out of bounds (level %u is %ux%u)", level, lw, lh); return -1; }
-    nvmtl_xfer_lead(c);
-    img_to(c, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT,
-           VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-    VkBufferImageCopy bic = { off, row_bytes / bpp * bw, depth > 1 ? (uint32_t)(image_bytes / row_bytes * bh) : 0u,
-                              { nvmtl_copy_aspect(img), level, vol ? 0u : layer, 1 },
-                              { (int32_t)x, (int32_t)y, vol ? (int32_t)layer : 0 }, { w, h, depth } };
-    pvkCmdCopyImageToBuffer(c->cb, (VkImage)img->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, (VkBuffer)b->buf, 1, &bic);
-    nvmtl_xfer_end(c);
-    return 0;
+    return nvmtl_copy_buffer_image(c, img, x, y, w, h, depth, b, off, row_bytes, image_bytes, level, layer, 0);
 }
 
 int nvmtl_vk_cmd_image_gen_mipmaps(nvk_cmdbuf *c, nvk_image *img)

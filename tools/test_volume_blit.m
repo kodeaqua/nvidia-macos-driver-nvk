@@ -23,16 +23,18 @@ int main(int argc, char **argv) { @autoreleasepool {
     id<MTLCommandQueue> queue = [device newCommandQueue];
     MTLTextureDescriptor *desc = [MTLTextureDescriptor new];
     desc.textureType = MTLTextureType3D; desc.pixelFormat = MTLPixelFormatRGBA8Unorm;
-    desc.width = 16; desc.height = 16; desc.depth = 8; desc.mipmapLevelCount = 2;
+    desc.width = 16; desc.height = 16; desc.depth = 40; desc.mipmapLevelCount = 2;
     desc.usage = MTLTextureUsageShaderRead; desc.storageMode = MTLStorageModePrivate;
     id<MTLTexture> texture = [device newTextureWithDescriptor:desc];
     require(texture != nil, "create volume");
-    const NSUInteger row = 256, plane = row * 8, offset = 256, bytes = offset + plane * 3;
+    const NSUInteger row = 256, offset = 256, bytes = offset + row * 8 * 17;
     id<MTLBuffer> input = [device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
     id<MTLBuffer> output = [device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
     require(input && output, "create padded buffers");
-    for (unsigned frame = 0; frame < 8; frame++) { @autoreleasepool {
-        const NSUInteger level = frame % 2, width = 5, height = 3, depth = 2;
+    for (unsigned frame = 0; frame < 24; frame++) { @autoreleasepool {
+        const NSUInteger level = frame % 2, width = 5, height = 3, depth = frame < 16 ? 2 : 17;
+        const NSUInteger plane = frame < 8 ? row * 8 : row * height + 4;
+        const NSUInteger readPlane = frame < 8 ? plane : row * (height - 1) + width * 4 + 4;
         unsigned char *source = input.contents;
         memset(source, 0x5a, bytes);
         for (NSUInteger z = 0; z < depth; z++) for (NSUInteger y = 0; y < height; y++)
@@ -46,16 +48,22 @@ int main(int argc, char **argv) { @autoreleasepool {
            destinationLevel:level destinationOrigin:MTLOriginMake(1, 2, 1)];
         [blit copyFromTexture:texture sourceSlice:0 sourceLevel:level sourceOrigin:MTLOriginMake(1, 2, 1)
                   sourceSize:MTLSizeMake(width, height, depth) toBuffer:output destinationOffset:offset
-      destinationBytesPerRow:row destinationBytesPerImage:plane];
+      destinationBytesPerRow:row destinationBytesPerImage:readPlane];
         [blit endEncoding]; [command commit]; [command waitUntilCompleted];
         require(command.status == MTLCommandBufferStatusCompleted, "complete chained volume copies");
         const unsigned char *result = output.contents;
         for (NSUInteger i = 0; i < bytes; i++) {
-            BOOL copied = i >= offset && (i - offset) / plane < depth &&
-                ((i - offset) % plane) / row < height && (i - offset) % row < width * 4;
-            require(result[i] == (copied ? source[i] : 0xa5), "volume pixels and untouched buffer padding");
+            unsigned char expected = 0xa5;
+            if (i >= offset) {
+                const NSUInteger z = (i - offset) / readPlane, inPlane = (i - offset) % readPlane;
+                if (z < depth && inPlane / row < height && inPlane % row < width * 4)
+                    expected = source[offset + z * plane + inPlane];
+            }
+            if (result[i] != expected)
+                fprintf(stderr, "frame %u byte %lu: got %02x expected %02x\n", frame, (unsigned long)i, result[i], expected);
+            require(result[i] == expected, "volume pixels and untouched buffer padding");
         }
     }}
-    puts("PASS: 8 chained volume blits, padded rows/planes, mip 0/1, nonzero XYZ and buffer offsets");
+    puts("PASS: 24 chained volume blits with whole-row and pixel-aligned plane strides");
     return 0;
 }}

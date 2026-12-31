@@ -1,5 +1,7 @@
 ## Fork changes after 3.4.2
 
+- Metal copies 3D textures to and from buffers with pixel-aligned plane strides, including when the stride is between
+  whole rows. Verified padded upload and readback at two mip levels on a GTX 1660 SUPER (`tools/test_volume_blit.m`).
 - Metal skips indexed draws that exceed their index buffer and indirect draws whose argument record is out of bounds or misaligned.
 - Core Animation's framebuffer fetch planner skips overlap comparisons for zero-area triangles. A CPU benchmark of one
   million flattened nine-part shapes took 352 ms before and 170 ms after, with the same triangle grouping.
